@@ -1,0 +1,138 @@
+// Command fortnix-wrap is the self-hosted server: web app, HTTP API, planner
+// and render queue.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/api"
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/pipeline"
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/store"
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/web"
+)
+
+var version = "0.1.0"
+
+// loadDotEnv reads KEY=VALUE lines from a .env file without overriding
+// variables that are already set.
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
+		if _, set := os.LookupEnv(k); !set {
+			os.Setenv(k, v)
+		}
+	}
+}
+
+func env(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+// firstExisting returns the first path that exists, else def.
+func firstExisting(def string, paths ...string) string {
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if _, err := os.Stat(p); err == nil {
+			abs, _ := filepath.Abs(p)
+			return abs
+		}
+	}
+	return def
+}
+
+func main() {
+	loadDotEnv(".env")
+	loadDotEnv(filepath.Join("..", ".env"))
+	addr := flag.String("addr", env("FNX_ADDR", "127.0.0.1:8787"), "listen address")
+	dataDir := flag.String("data", env("FNX_DATA_DIR", "data"), "data folder")
+	flag.Parse()
+
+	fnxDefault := "fnx"
+	if p, err := exec.LookPath("fnx"); err == nil {
+		fnxDefault = p
+	}
+	cfg := pipeline.Config{
+		FnxBin:      env("FNX_BIN", firstExisting(fnxDefault, "cli/target/release/fnx", "../cli/target/release/fnx", "cli/target/debug/fnx", "../cli/target/debug/fnx")),
+		RendererDir: env("FNX_RENDERER", firstExisting("renderer", "renderer", "../renderer")),
+		NodeBin:     env("NODE_BIN", "node"),
+		Browser:     os.Getenv("REMOTION_BROWSER_EXECUTABLE"),
+		EnvAPIKey:   os.Getenv("ANTHROPIC_API_KEY"),
+		EnvBackend:  os.Getenv("FNX_BACKEND"),
+		EnvModel:    os.Getenv("FNX_MODEL"),
+	}
+	token := os.Getenv("FNX_ADMIN_TOKEN")
+
+	st, err := store.Open(*dataDir)
+	if err != nil {
+		log.Fatalf("opening data folder: %v", err)
+	}
+	run := pipeline.New(cfg, st)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	run.Start(ctx)
+
+	if host, _, err := net.SplitHostPort(*addr); err == nil {
+		ip := net.ParseIP(host)
+		loopback := host == "localhost" || (ip != nil && ip.IsLoopback())
+		if !loopback && token == "" {
+			log.Printf("WARNING: listening on %s with no FNX_ADMIN_TOKEN. Anyone who can reach this address can use your API key and data. Set FNX_ADMIN_TOKEN.", *addr)
+		}
+	}
+	if _, err := os.Stat(cfg.FnxBin); err != nil {
+		if _, err := exec.LookPath(cfg.FnxBin); err != nil {
+			log.Printf("WARNING: guardrail binary %q not found; build it with `cargo build --release` in cli/ or set FNX_BIN. Plans cannot be checked until then.", cfg.FnxBin)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(cfg.RendererDir, "node_modules")); err != nil {
+		log.Printf("WARNING: renderer at %s has no node_modules; run `npm install` there or renders will fail.", cfg.RendererDir)
+	}
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           api.New(st, run, token, web.FS(), version).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		sh, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sh)
+	}()
+	s := run.Settings()
+	log.Printf("Fortnix Remotion Wrap %s on http://%s (planner: %s, data: %s, guard: %s, renderer: %s)", version, *addr, s.Backend, *dataDir, cfg.FnxBin, cfg.RendererDir)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}

@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// Render a plan to a video with Remotion.
+//
+//   node scripts/render.mjs --plan plan.json --out out.mp4 [--assets DIR]
+//                           [--thumb cover.jpg] [--browser PATH] [--concurrency N]
+//   node scripts/render.mjs --bundle-only
+//
+// plan.json is { "kind": "flythrough" | "reel" | "spotlight" | "release", "props": {...} }
+// (see docs/plan-schema.md). Files named "asset:NAME" in the props are served
+// from --assets. Progress is printed as JSON lines on stdout so the Go server
+// and the Rust CLI can follow it:
+//   {"event":"progress","progress":0.42}
+//   {"event":"done","out":"/abs/out.mp4","frames":540,"seconds":18}
+//   {"event":"error","message":"..."}
+
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { extname, join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..");
+const KINDS = new Set(["flythrough", "reel", "spotlight", "release"]);
+
+const emit = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+const fail = (message) => {
+  emit({ event: "error", message });
+  process.exit(1);
+};
+
+process.on("uncaughtException", (e) => fail(e?.message ?? String(e)));
+process.on("unhandledRejection", (e) => fail(e?.message ?? String(e)));
+
+const args = {};
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (!a.startsWith("--")) continue;
+  const key = a.slice(2);
+  const next = argv[i + 1];
+  if (next === undefined || next.startsWith("--")) args[key] = true;
+  else {
+    args[key] = next;
+    i++;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bundle once, reuse until the template sources change.
+// ---------------------------------------------------------------------------
+
+const hashDir = (dir, h) => {
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    const st = statSync(p);
+    if (st.isDirectory()) hashDir(p, h);
+    else {
+      h.update(p.slice(root.length));
+      h.update(readFileSync(p));
+    }
+  }
+};
+
+const ensureBundle = async () => {
+  const h = createHash("sha256");
+  hashDir(join(root, "src"), h);
+  h.update(readFileSync(join(root, "package.json")));
+  const key = h.digest("hex").slice(0, 16);
+  const outDir = join(root, ".bundle", key);
+  if (existsSync(join(outDir, "index.html"))) return outDir;
+  const { bundle } = await import("@remotion/bundler");
+  emit({ event: "bundling" });
+  mkdirSync(join(root, ".bundle"), { recursive: true });
+  await bundle({ entryPoint: join(root, "src", "index.ts"), outDir, publicDir: join(root, "public") });
+  return outDir;
+};
+
+// ---------------------------------------------------------------------------
+// Serve the project's uploaded files to the headless browser.
+// ---------------------------------------------------------------------------
+
+const MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+};
+
+const serveAssets = (dir) =>
+  new Promise((ok) => {
+    const base = resolve(dir);
+    const server = createServer((req, res) => {
+      const name = decodeURIComponent((req.url ?? "/").split("?")[0].replace(/^\/+/, ""));
+      const file = resolve(base, name);
+      if (!file.startsWith(base + "/") || !existsSync(file) || !statSync(file).isFile()) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
+        "Access-Control-Allow-Origin": "*",
+      });
+      createReadStream(file).pipe(res);
+    });
+    server.listen(0, "127.0.0.1", () => ok(server));
+  });
+
+// ---------------------------------------------------------------------------
+
+const main = async () => {
+  const serveUrl = await ensureBundle();
+  if (args["bundle-only"]) {
+    emit({ event: "bundled", dir: serveUrl });
+    return;
+  }
+  if (!args.plan || !args.out) fail("usage: render.mjs --plan plan.json --out out.mp4 [--assets DIR]");
+
+  let plan;
+  try {
+    plan = JSON.parse(readFileSync(resolve(String(args.plan)), "utf8"));
+  } catch (e) {
+    fail(`could not read plan: ${e.message}`);
+  }
+  const kind = String(args.kind ?? plan.kind ?? "");
+  if (!KINDS.has(kind)) fail(`unknown kind "${kind}", expected one of ${[...KINDS].join(", ")}`);
+  const inputProps = { ...(plan.props ?? {}) };
+
+  let server;
+  if (args.assets) {
+    server = await serveAssets(String(args.assets));
+    inputProps.assetBase = `http://127.0.0.1:${server.address().port}`;
+  }
+
+  const { ensureBrowser, renderMedia, renderStill, selectComposition } = await import("@remotion/renderer");
+  const browserExecutable = args.browser ?? process.env.REMOTION_BROWSER_EXECUTABLE ?? null;
+  try {
+    await ensureBrowser({ browserExecutable });
+  } catch (e) {
+    fail(
+      `no headless browser: ${e?.message ?? e}. Run "npx remotion browser ensure" in renderer/ on a machine that can reach remotion.media, ` +
+        "or set REMOTION_BROWSER_EXECUTABLE to a Chrome Headless Shell binary.",
+    );
+  }
+  const common = {
+    serveUrl,
+    inputProps,
+    browserExecutable,
+    chromiumOptions: { gl: "swangle" },
+    logLevel: "error",
+  };
+  try {
+    const composition = await selectComposition({ ...common, id: kind });
+    const out = resolve(String(args.out));
+    mkdirSync(dirname(out), { recursive: true });
+    if (args.thumb) {
+      // Frame 0 is the finished cover.
+      await renderStill({ ...common, composition, output: resolve(String(args.thumb)), frame: 0, imageFormat: "jpeg", jpegQuality: 85 });
+      emit({ event: "thumb", out: resolve(String(args.thumb)) });
+    }
+    let last = -1;
+    await renderMedia({
+      ...common,
+      composition,
+      codec: "h264",
+      outputLocation: out,
+      concurrency: args.concurrency ? Number(args.concurrency) : null,
+      onProgress: ({ progress }) => {
+        const p = Math.floor(progress * 100);
+        if (p !== last) {
+          last = p;
+          emit({ event: "progress", progress: p / 100 });
+        }
+      },
+    });
+    emit({ event: "done", out, frames: composition.durationInFrames, seconds: composition.durationInFrames / composition.fps });
+    if (args["write-meta"]) {
+      writeFileSync(String(args["write-meta"]), JSON.stringify({ frames: composition.durationInFrames, fps: composition.fps, width: composition.width, height: composition.height }));
+    }
+  } finally {
+    server?.close();
+  }
+};
+
+main().catch((e) => fail(e?.message ?? String(e)));

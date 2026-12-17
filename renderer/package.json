@@ -1,0 +1,25 @@
+{
+  "name": "@fortnix-wrap/renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Remotion templates and render script for Fortnix Remotion Wrap",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "bundle": "node scripts/render.mjs --bundle-only",
+    "render": "node scripts/render.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,354 @@
+package planner
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Offline builds a plan without any AI, by lifting headings, sentences, list
+// items and changelog entries straight out of the source text. The copy is
+// plainer than a model's, but every word is the customer's own, so it passes
+// the guardrail by construction. It is also the fallback when the AI backend
+// fails three times.
+
+var (
+	reHeading  = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*$`)
+	reBullet   = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+(.+)$`)
+	reVersion  = regexp.MustCompile(`(?i)^#{1,4}\s*\[?v?(\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?)\]?\s*(?:[-–—:(]\s*)?(.*?)\)?\s*$`)
+	reSection  = regexp.MustCompile(`(?i)^#{2,6}\s*(added|new|features?|changed|improved|improvements?|updated|enhancements?|fixed|fixes|bug ?fixes)\b`)
+	reConvent  = regexp.MustCompile(`(?i)^(feat|feature|fix|perf|improve|refactor)(\([^)]*\))?!?:\s*(.+)$`)
+	reDomain   = regexp.MustCompile(`(?i)\b(?:https?://)?((?:[a-z0-9-]+\.)+(?:com|au|app|io|dev|ai|net|org|co|nz|uk|tech|so|xyz)(?:\.[a-z]{2})?)\b`)
+	reMdInline = regexp.MustCompile("[*_`]+|\\[([^\\]]*)\\]\\([^)]*\\)")
+	reSentEnd  = regexp.MustCompile(`([.!?])\s+`)
+	reWord     = regexp.MustCompile(`[A-Za-z][A-Za-z0-9'-]+`)
+)
+
+type line struct {
+	text    string
+	heading string // nearest heading above
+	bullet  bool
+}
+
+func clean(s string) string {
+	s = reMdInline.ReplaceAllStringFunc(s, func(m string) string {
+		if sm := reMdInline.FindStringSubmatch(m); sm != nil && sm[1] != "" {
+			return sm[1]
+		}
+		return ""
+	})
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func words(s string) int { return len(strings.Fields(s)) }
+
+func hasEmoji(s string) bool {
+	for _, r := range s {
+		if r >= 0x1F000 || (r >= 0x2600 && r <= 0x27BF) {
+			return true
+		}
+	}
+	return false
+}
+
+// parse splits the corpus into headings, sentences and list items.
+func parse(corpus string) (headings []string, sentences []line, bullets []line) {
+	cur := ""
+	for _, raw := range strings.Split(corpus, "\n") {
+		t := strings.TrimSpace(raw)
+		if t == "" || hasEmoji(t) {
+			continue
+		}
+		if m := reHeading.FindStringSubmatch(t); m != nil {
+			h := clean(m[2])
+			// The corpus labels each source with "### <title>"; long titles
+			// (page titles with site names) make poor headlines.
+			if words(h) >= 2 && words(h) <= 9 {
+				headings = append(headings, h)
+			}
+			cur = h
+			continue
+		}
+		if m := reBullet.FindStringSubmatch(t); m != nil {
+			b := strings.TrimRight(clean(m[1]), ".;:")
+			if words(b) >= 1 && words(b) <= 12 {
+				bullets = append(bullets, line{text: b, heading: cur, bullet: true})
+			}
+			continue
+		}
+		para := clean(t)
+		for _, s := range reSentEnd.Split(para+" ", -1) {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
+			}
+			n := words(s)
+			if n >= 4 && n <= 26 {
+				sentences = append(sentences, line{text: s, heading: cur})
+			}
+		}
+	}
+	return
+}
+
+func keywords(brief string) []string {
+	var out []string
+	for _, w := range reWord.FindAllString(strings.ToLower(brief), -1) {
+		if len(w) > 3 {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func score(s string, kw []string) int {
+	l := strings.ToLower(s)
+	n := 0
+	for _, k := range kw {
+		if strings.Contains(l, k) {
+			n += 3
+		}
+	}
+	return n
+}
+
+// shortHeadline returns a headline lifted from the sentence itself.
+func shortHeadline(s string) (string, bool) {
+	s = strings.TrimRight(s, ".!")
+	if words(s) <= 8 {
+		return s, true
+	}
+	for _, sep := range []string{": ", " - ", " – ", ", ", "; "} {
+		if i := strings.Index(s, sep); i > 0 {
+			h := s[:i]
+			if w := words(h); w >= 2 && w <= 8 {
+				return h, false
+			}
+		}
+	}
+	f := strings.Fields(s)
+	return strings.Join(f[:6], " "), false
+}
+
+func firstDomain(corpus string) string {
+	if m := reDomain.FindStringSubmatch(corpus); m != nil {
+		return strings.TrimPrefix(strings.ToLower(m[1]), "www.")
+	}
+	return ""
+}
+
+func Offline(r Request) map[string]any {
+	headings, sentences, bullets := parse(r.Corpus)
+	kw := keywords(r.Brief)
+
+	title := r.Brand.Name
+	if title == "" {
+		title = r.ProjectName
+	}
+	// A short heading that names the product makes a better cover.
+	for _, h := range headings {
+		if words(h) <= 7 && strings.Contains(strings.ToLower(h), strings.ToLower(title)) {
+			title = h
+			break
+		}
+	}
+	subtitle := ""
+	for _, s := range sentences {
+		if words(s.text) <= 12 {
+			subtitle = strings.TrimRight(s.text, ".")
+			break
+		}
+	}
+
+	var images []string
+	for _, a := range r.Assets {
+		if a.Kind == "image" && !strings.HasPrefix(strings.ToLower(a.Name), "logo") {
+			images = append(images, "asset:"+a.Name)
+		}
+	}
+
+	m := map[string]any{"title": title, "subtitle": subtitle}
+	if d := firstDomain(r.Corpus); d != "" {
+		m["cta"] = map[string]any{"text": "Visit " + d, "url": d}
+	} else {
+		m["cta"] = map[string]any{"text": r.Brand.Name}
+	}
+
+	if r.Kind == "release" {
+		rel, summary := parseChangelog(r.Corpus)
+		if rel != nil {
+			m["release"] = rel
+			m["title"] = strings.TrimSpace(r.Brand.Name + " " + rel["version"].(string))
+			if summary != "" {
+				m["subtitle"] = summary
+			}
+		}
+		m["scenes"] = []any{map[string]any{"headline": "What is new"}}
+		return Normalise(m, r)
+	}
+
+	want := 4
+	switch r.Kind {
+	case "flythrough":
+		want = len(images)
+		if want < 3 {
+			want = 3
+		}
+		if want > 6 {
+			want = 6
+		}
+	case "spotlight":
+		want = 4
+	}
+
+	// Rank sentences: brief keywords first, then earlier in the text.
+	type ranked struct {
+		line
+		i, s int
+	}
+	top := ""
+	if len(headings) > 0 {
+		top = headings[0]
+	}
+	rs := make([]ranked, len(sentences))
+	for i, s := range sentences {
+		sc := score(s.text, kw)
+		// Sentences inside a section ("## Pricing") usually say something
+		// specific; the intro under the product name is already the subtitle.
+		if s.heading != "" && s.heading != top {
+			sc++
+		}
+		rs[i] = ranked{s, i, sc}
+	}
+	sort.SliceStable(rs, func(a, b int) bool { return rs[a].s > rs[b].s })
+
+	usedHead := map[string]bool{title: true}
+	seen := map[string]bool{subtitle: true}
+	var scenes []any
+	for _, s := range rs {
+		if len(scenes) >= want {
+			break
+		}
+		if seen[s.text] {
+			continue
+		}
+		seen[s.text] = true
+		sc := map[string]any{}
+		h, whole := shortHeadline(s.text)
+		if s.heading != "" && !usedHead[s.heading] && words(s.heading) <= 8 {
+			sc["headline"] = s.heading
+			sc["body"] = s.text
+			usedHead[s.heading] = true
+		} else {
+			sc["headline"] = h
+			if !whole {
+				sc["body"] = s.text
+			}
+		}
+		if s.heading != "" && words(s.heading) <= 4 && s.heading != sc["headline"] {
+			sc["caption"] = s.heading
+		}
+		var bl []any
+		for _, b := range bullets {
+			if b.heading == s.heading && words(b.text) <= 6 && len(bl) < 4 {
+				bl = append(bl, b.text)
+			}
+		}
+		if len(bl) > 0 && r.Kind != "flythrough" {
+			sc["bullets"] = bl
+		}
+		scenes = append(scenes, sc)
+	}
+	// Not enough sentences: fall back to list items.
+	for _, b := range bullets {
+		if len(scenes) >= want {
+			break
+		}
+		if seen[b.text] {
+			continue
+		}
+		seen[b.text] = true
+		scenes = append(scenes, map[string]any{"headline": b.text})
+	}
+	for i, sc := range scenes {
+		if len(images) > 0 && (r.Kind == "flythrough" || i < len(images)) {
+			sc.(map[string]any)["image"] = images[i%len(images)]
+		}
+	}
+	m["scenes"] = scenes
+	return Normalise(m, r)
+}
+
+// parseChangelog reads the newest version block of a changelog.
+func parseChangelog(corpus string) (map[string]any, string) {
+	lines := strings.Split(corpus, "\n")
+	start := -1
+	var version, rest string
+	for i, l := range lines {
+		if m := reVersion.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
+			start, version, rest = i, m[1], strings.TrimSpace(m[2])
+			break
+		}
+	}
+	if start < 0 {
+		return nil, ""
+	}
+	// Keep the version as the changelog writes it ("v1.4" or "1.4").
+	if strings.HasPrefix(strings.ToLower(strings.TrimLeft(strings.TrimSpace(lines[start]), "#[ ")), "v") {
+		version = "v" + version
+	}
+	section := "new"
+	var items []any
+	summary := ""
+	for _, l := range lines[start+1:] {
+		t := strings.TrimSpace(l)
+		if reVersion.MatchString(t) {
+			break
+		}
+		if m := reSection.FindStringSubmatch(t); m != nil {
+			k := strings.ToLower(m[1])
+			switch {
+			case strings.HasPrefix(k, "fix") || strings.HasPrefix(k, "bug"):
+				section = "fixed"
+			case strings.HasPrefix(k, "add") || strings.HasPrefix(k, "new") || strings.HasPrefix(k, "feat"):
+				section = "new"
+			default:
+				section = "improved"
+			}
+			continue
+		}
+		if m := reBullet.FindStringSubmatch(t); m != nil {
+			txt := clean(m[1])
+			typ := section
+			if c := reConvent.FindStringSubmatch(txt); c != nil {
+				switch strings.ToLower(c[1]) {
+				case "fix":
+					typ = "fixed"
+				case "feat", "feature":
+					typ = "new"
+				default:
+					typ = "improved"
+				}
+				txt = c[3]
+			}
+			txt = strings.TrimRight(txt, ".")
+			if words(txt) > 10 {
+				if h, _ := shortHeadline(txt); h != "" {
+					txt = h
+				}
+			}
+			if txt != "" && len(items) < 8 {
+				items = append(items, map[string]any{"type": typ, "text": txt})
+			}
+			continue
+		}
+		if summary == "" && t != "" && !strings.HasPrefix(t, "#") && words(t) <= 14 {
+			summary = strings.TrimRight(clean(t), ".")
+		}
+	}
+	rel := map[string]any{"version": version, "items": items}
+	if rest != "" {
+		rel["date"] = strings.Trim(rest, "()[] -")
+	}
+	return rel, summary
+}

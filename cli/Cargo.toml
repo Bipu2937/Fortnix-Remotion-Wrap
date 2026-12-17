@@ -1,0 +1,26 @@
+[package]
+name = "fnx"
+version = "0.1.0"
+edition = "2021"
+description = "Fortnix Remotion Wrap: claims guardrail and terminal client"
+publish = false
+
+[[bin]]
+name = "fnx"
+path = "src/main.rs"
+
+[lib]
+name = "fnx"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
+
+[profile.release]
+strip = true
+lto = "thin"

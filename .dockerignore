@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+data/
+out/
+renderer/node_modules
+renderer/.bundle
+cli/target
+server/fortnix-wrap

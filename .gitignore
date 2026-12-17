@@ -1,0 +1,35 @@
+# secrets and local state: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# app data (projects, uploads, renders, settings with your API key)
+data/
+
+# dependencies and build output
+node_modules/
+renderer/.bundle/
+cli/target/
+server/fortnix-wrap
+bin/
+dist/
+build/
+coverage/
+
+# renders and working files
+out/
+renders/
+tmp/
+*.mp4
+*.mov
+*.wav
+*.log
+
+# editor and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

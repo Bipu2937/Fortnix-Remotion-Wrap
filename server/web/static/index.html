@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fortnix Remotion Wrap</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/">
+      <svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true">
+        <defs><linearGradient id="hx" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14E0C8"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs>
+        <polygon points="8,8 30,8 92,92 70,92" fill="url(#hx)"/><polygon points="70,8 92,8 30,92 8,92" fill="url(#hx)" opacity=".85"/>
+      </svg>
+      <span>Fortnix <b>Wrap</b></span>
+    </a>
+    <nav>
+      <a href="#/">Projects</a>
+      <a href="#/settings">Settings</a>
+      <span id="backend" class="pill" title="Which planner writes your videos"></span>
+    </nav>
+  </header>
+  <main id="app"><p class="muted">Loading...</p></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

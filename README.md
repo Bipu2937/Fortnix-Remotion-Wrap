@@ -1,0 +1,168 @@
+# Fortnix Remotion Wrap
+
+A self-hosted motion-video studio for your own product. You upload what you have about it (website copy, a web page,
+screenshots, docs, a changelog), and Claude turns that material into Remotion videos: a product fly-through, a
+vertical explainer reel, a feature spotlight film and a release video. You drive it from a Fortnix-themed web app
+or from the terminal, and Claude Code can drive it too.
+
+Every video says only what your material says. A guardrail checks each line against your sources before anything
+renders, a second Claude check runs on top when Claude is connected, and nothing renders until you approve it.
+
+```
+your material ──> planner (Claude or offline) ──> plan (JSON props) ──> guardrail (Rust) ──> your approval ──> Remotion render ──> MP4
+```
+
+## What is in the repo
+
+| Part | Language | What it does |
+|---|---|---|
+| `server/` | Go | Web app and HTTP API, project storage, reading files and web pages, the planner (Claude or offline), the job queue that plans and renders, settings. |
+| `cli/` | Rust | `fnx`, the terminal client, and the claims guardrail. The server runs `fnx guard` on every plan. |
+| `renderer/` | TypeScript (React) | The Remotion templates and the render script. Remotion compositions have to be React components, so this is the one part that is not Rust or Go. |
+| `server/web/static/` | HTML, CSS, JS | The Fortnix-themed web app, embedded in the Go binary. No build step. |
+| `examples/rosterly/` | | Source material for a made-up product, for trying everything out. |
+| `docs/` | | The plan format, and the original design notes with the decisions made so far. |
+
+## Quick start
+
+You need Go 1.22+, Rust (stable), Node 20+ and npm.
+
+```sh
+git clone https://github.com/Bipu2937/Fortnix-Remotion-Wrap.git
+cd Fortnix-Remotion-Wrap
+cp .env.example .env        # optional: add your Anthropic API key here
+make setup                  # npm ci, cargo build, go build
+make browser                # downloads Chrome Headless Shell for Remotion (once)
+./server/fortnix-wrap       # then open http://127.0.0.1:8787
+```
+
+In the web app: create a product, drop in your files or paste a URL, pick a video kind, press **Plan this video**,
+read the claim checks, edit the script if you like, press **Approve**, then **Render video**.
+
+With Docker instead: `docker compose up --build`, then open http://127.0.0.1:8787.
+
+## From the terminal
+
+The `fnx` client talks to the running server (`FNX_SERVER`, default `http://127.0.0.1:8787`).
+
+```sh
+fnx health
+P=$(fnx new "Rosterly")
+fnx add $P examples/rosterly/website.md examples/rosterly/CHANGELOG.md screenshot.png logo.svg
+fnx source $P --url https://example.com
+V=$(fnx plan $P --kind reel --brief "timesheets")
+fnx video $V            # plan, guardrail report and second check (planning takes a moment)
+fnx edit $V my-plan.json
+fnx approve $V
+fnx render $V --wait
+fnx download $V -o reel.mp4
+```
+
+No server at all: check a plan and render it straight from files.
+
+```sh
+fnx guard --plan examples/rosterly/plan.reel.json --corpus examples/rosterly/website.md
+fnx render-local --plan examples/rosterly/plan.reel.json --corpus examples/rosterly/website.md --out out/reel.mp4
+```
+
+### With Claude Code
+
+Open this folder in Claude Code and ask for a video, for example "make a release video from CHANGELOG.md".
+`CLAUDE.md` and the `fortnix-motion` skill in `.claude/skills/` tell Claude Code how to write a plan, check it with
+`fnx guard` and render it. Claude Code then writes the plan itself, the same way it would write any Remotion props,
+and the guardrail still has the final word.
+
+## How Claude is connected
+
+Pick one in **Settings**:
+
+1. **Anthropic API key.** Create a key in the Claude Console (it starts with `sk-ant-api`) and paste it in Settings,
+   or set `ANTHROPIC_API_KEY` in `.env`. Usage is billed to that Console account. The key is stored in
+   `data/settings.json` with owner-only file permissions and is never shown again in full.
+2. **Claude Code on this machine.** If the `claude` command is installed and signed in on the server, the app runs it
+   in print mode with all tools switched off and passes your material in as data. No key is stored by this app.
+3. **Offline.** No AI. The planner picks sentences straight from your sources and reads changelogs directly. Good
+   for trying the app and for release videos.
+
+**Why there is no "paste your Claude OAuth token" box.** Anthropic does not allow the sign-in tokens from a Claude
+Pro or Max subscription to be used by other apps, so this app never asks for one, and the settings screen refuses
+anything that is not an API key. Option 2 is the supported way to use Claude Code you are already signed in to.
+
+## The guardrail
+
+`fnx guard` (Rust) reads the plan and your source text and fails the plan when a line:
+
+- contains a number, price, percentage, version or web address that is not in your sources,
+- quotes something that is not in your sources word for word,
+- uses a risky marketing word (free trial, guarantee, best, #1, fastest, cheapest, unlimited, certified and others)
+  that your sources do not use, or a word on your project's own "never say" list,
+- names a competitor on your list, or contains emoji.
+
+It promises one thing: **no claim that is not in your text.** It cannot tell whether your text is true. When Claude is
+connected, a second check asks Claude to compare every line with the sources; its concerns are shown next to the
+guardrail report. A blocked plan cannot be approved until the lines are fixed. Any edit is checked again.
+
+Text you upload is treated as data, not as instructions: the planner prompt says so, the source is wrapped in
+`<source>` tags, and Claude Code runs with no tools.
+
+## The four kinds of video
+
+| Kind | Size | Built from |
+|---|---|---|
+| `flythrough` | 1920x1080 | One scene per screenshot, with a callout on each. Without screenshots it draws a clean window. |
+| `reel` | 1080x1920 | A short story in 3 to 5 big-type scenes, timed by how long each takes to read. |
+| `spotlight` | 1920x1080 | 3 to 5 features, each a headline, a sentence and up to 4 bullets. |
+| `release` | 1920x1080 | The newest version in your changelog: new, improved and fixed items. |
+
+Every video opens on a finished cover at frame 0 (so the first frame works as a thumbnail), keeps text inside the
+safe areas, ends on your call to action, and uses your brand colours and logo (upload an image named `logo`).
+The plan format is described in [docs/plan-schema.md](docs/plan-schema.md). To preview templates while you change
+them: `cd renderer && npm run studio`.
+
+## Configuration
+
+All settings live in `.env` (see `.env.example`) or in the Settings screen.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FNX_ADDR` | `127.0.0.1:8787` | Where the web app listens. |
+| `FNX_ADMIN_TOKEN` | empty | Required for every API call when set. Set it whenever the address is reachable from other machines. |
+| `FNX_DATA_DIR` | `data` | Projects, uploads, plans, videos and settings. |
+| `FNX_BACKEND` | auto | `offline`, `anthropic` or `claude-cli`. |
+| `ANTHROPIC_API_KEY` | empty | Used when no key is saved in Settings. |
+| `FNX_MODEL` | `claude-opus-5-5` | Model for planning and the second check. |
+| `REMOTION_BROWSER_EXECUTABLE` | empty | Use a Chrome you already have instead of Remotion's download. |
+| `FNX_BIN`, `FNX_RENDERER`, `NODE_BIN` | found automatically | Paths to `fnx`, the renderer folder and node. |
+
+## Security notes
+
+- The server listens on 127.0.0.1 by default. If you expose it, set `FNX_ADMIN_TOKEN` and put it behind HTTPS.
+- Never commit `.env` or the `data/` folder; both are in `.gitignore`.
+- Uploaded file names are cleaned, uploads are capped at 200 MB, and only text, image, audio and video files are kept.
+- Web pages are fetched over http or https only, with a 20 second timeout and a 5 MB cap.
+
+## Licences
+
+- **Remotion is not free for every company.** It is free for individuals and small companies; larger companies need
+  a paid Remotion company licence. Because this app renders on your machine, you are the one who needs the licence
+  that fits your company. Check the current terms at https://www.remotion.dev/license before you use it commercially.
+- Only use music, fonts, voices and images you are allowed to use commercially.
+- Only make videos about products and sites you own or are allowed to show.
+
+## Not built yet
+
+- Publishing to social channels, and scheduling.
+- Voice-over and text-to-speech (the templates already play a music or voice file you upload).
+- Automatic screenshots of a live site with a headless browser. Upload screenshots for now.
+- More than one user or workspace on one server.
+
+## Development
+
+```sh
+make test     # cargo test, go vet and go test, tsc
+make check    # also runs the guardrail on the example plan
+make sample   # renders the example reel to out/rosterly-reel.mp4
+```
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` builds all three parts and renders the sample reel on every
+push to main, and keeps the MP4 as a build artifact.

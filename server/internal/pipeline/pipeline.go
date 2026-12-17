@@ -1,0 +1,476 @@
+// Package pipeline runs the two kinds of background work: planning (planner,
+// then the Rust guardrail, then the second AI check) and rendering (the
+// Remotion renderer, one at a time).
+//
+//	source text -> plan -> guardrail -> second check -> approval -> render
+//
+// A stage fails closed: a plan that does not pass cannot be approved, and an
+// unapproved plan cannot be rendered.
+package pipeline
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/planner"
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/store"
+)
+
+type Config struct {
+	FnxBin      string // path to the Rust `fnx` binary
+	RendererDir string // path to renderer/
+	NodeBin     string
+	Browser     string // optional Chrome Headless Shell path
+	// Env fallbacks for settings.
+	EnvAPIKey  string
+	EnvBackend string
+	EnvModel   string
+}
+
+type Runner struct {
+	cfg    Config
+	st     *store.Store
+	render chan string
+	plan   chan string
+}
+
+func New(cfg Config, st *store.Store) *Runner {
+	return &Runner{cfg: cfg, st: st, render: make(chan string, 256), plan: make(chan string, 256)}
+}
+
+// Start launches the workers: two planners, one renderer (renders are heavy).
+func (r *Runner) Start(ctx context.Context) {
+	for i := 0; i < 2; i++ {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case id := <-r.plan:
+					r.runPlan(ctx, id)
+				}
+			}
+		}()
+	}
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case id := <-r.render:
+				r.runRender(ctx, id)
+			}
+		}
+	}()
+}
+
+// Settings merges stored settings with environment fallbacks.
+func (r *Runner) Settings() store.Settings {
+	s := r.st.Settings()
+	if s.AnthropicAPIKey == "" {
+		s.AnthropicAPIKey = r.cfg.EnvAPIKey
+	}
+	if s.Backend == "" {
+		s.Backend = r.cfg.EnvBackend
+	}
+	if s.Backend == "" {
+		if s.AnthropicAPIKey != "" {
+			s.Backend = "anthropic"
+		} else {
+			s.Backend = "offline"
+		}
+	}
+	if s.Model == "" {
+		s.Model = r.cfg.EnvModel
+	}
+	if s.Model == "" {
+		s.Model = "claude-opus-5-5"
+	}
+	return s
+}
+
+func (r *Runner) llm() planner.LLM {
+	s := r.Settings()
+	switch s.Backend {
+	case "anthropic":
+		return &planner.Anthropic{APIKey: s.AnthropicAPIKey, Model: s.Model}
+	case "claude-cli":
+		return &planner.ClaudeCLI{Path: s.ClaudePath}
+	}
+	return nil
+}
+
+func (r *Runner) EnqueuePlan(id string) { r.plan <- id }
+
+func (r *Runner) EnqueueRender(id string) error {
+	if _, err := r.st.UpdateVideo(id, func(v *store.Video) error {
+		if v.Status != store.StatusApproved && v.Status != store.StatusRendered && v.Status != store.StatusRenderFailed {
+			return fmt.Errorf("video is %s; only approved videos can be rendered", v.Status)
+		}
+		v.Status, v.Progress, v.Error = store.StatusQueued, 0, ""
+		return nil
+	}); err != nil {
+		return err
+	}
+	r.render <- id
+	return nil
+}
+
+func hash(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:8])
+}
+
+func (r *Runner) request(v *store.Video) (planner.Request, error) {
+	p, err := r.st.Project(v.ProjectID)
+	if err != nil {
+		return planner.Request{}, err
+	}
+	corpus, err := r.st.Corpus(p.ID)
+	if err != nil {
+		return planner.Request{}, err
+	}
+	return planner.Request{
+		Kind: v.Kind, Brief: v.Brief, ProjectName: p.Name, Brand: p.Brand,
+		Corpus: corpus, Assets: p.Assets, Disclosure: r.Settings().Disclosure,
+	}, nil
+}
+
+func (r *Runner) runPlan(ctx context.Context, id string) {
+	v, err := r.st.Video(id)
+	if err != nil {
+		return
+	}
+	req, err := r.request(v)
+	if err != nil {
+		r.fail(id, err)
+		return
+	}
+	if strings.TrimSpace(req.Corpus) == "" {
+		r.fail(id, errors.New("this project has no source text yet; add your website, docs or changelog first"))
+		return
+	}
+	llm := r.llm()
+	var props map[string]any
+	var report *GuardReport
+	plannerName := "offline"
+	if llm != nil {
+		plannerName = llm.Name()
+		feedback := ""
+		for attempt := 1; attempt <= 3; attempt++ {
+			r.st.LogVideo(id, "planning with %s (attempt %d)", llm.Name(), attempt)
+			p, err := planner.PlanWithLLM(ctx, llm, req, feedback)
+			if err != nil {
+				r.st.LogVideo(id, "planner error: %v", err)
+				feedback = ""
+				continue
+			}
+			rep, err := r.Guard(p, req.Corpus, v.ProjectID, v.Kind)
+			if err != nil {
+				r.fail(id, err)
+				return
+			}
+			props, report = p, rep
+			if rep.OK {
+				break
+			}
+			r.st.LogVideo(id, "guardrail found %d problem(s)", rep.Errors)
+			feedback = rep.Summary()
+		}
+		if report == nil || !report.OK {
+			r.st.LogVideo(id, "falling back to the offline planner (copy lifted from your source text)")
+			plannerName = llm.Name() + " -> offline"
+			props = nil
+		}
+	}
+	if props == nil {
+		r.st.LogVideo(id, "planning offline from the source text")
+		props = planner.Offline(req)
+		report, err = r.Guard(props, req.Corpus, v.ProjectID, v.Kind)
+		if err != nil {
+			r.fail(id, err)
+			return
+		}
+	}
+	r.store(ctx, id, props, report, plannerName, req.Corpus, true)
+}
+
+// Replan stores an edited plan and re-runs both checks.
+func (r *Runner) Replan(ctx context.Context, id string, props map[string]any) (*store.Video, error) {
+	v, err := r.st.Video(id)
+	if err != nil {
+		return nil, err
+	}
+	if v.Status == store.StatusQueued || v.Status == store.StatusRendering || v.Status == store.StatusPlanning {
+		return nil, fmt.Errorf("video is %s; wait for it to finish", v.Status)
+	}
+	req, err := r.request(v)
+	if err != nil {
+		return nil, err
+	}
+	// The owner may edit copy, not the brand or file references.
+	props = planner.Normalise(props, req)
+	rep, err := r.Guard(props, req.Corpus, v.ProjectID, v.Kind)
+	if err != nil {
+		return nil, err
+	}
+	r.store(ctx, id, props, rep, v.Planner+" + edited", req.Corpus, false)
+	return r.st.Video(id)
+}
+
+func (r *Runner) store(ctx context.Context, id string, props map[string]any, rep *GuardReport, plannerName, corpus string, fromPlanner bool) {
+	raw, _ := json.Marshal(props)
+	var generic map[string]any
+	_ = json.Unmarshal(raw, &generic)
+	var ai *store.AICheck
+	if rep.OK {
+		if llm := r.llm(); llm != nil {
+			res, err := planner.Verify(ctx, llm, corpus, planner.Lines(generic))
+			if err != nil {
+				ai = &store.AICheck{OK: false, Issues: []string{}, Note: "second check could not run: " + err.Error()}
+			} else {
+				ai = res
+			}
+		} else {
+			ai = &store.AICheck{OK: true, Skipped: true, Issues: []string{}, Note: "no AI backend set; only the code check ran"}
+		}
+	}
+	guardRaw, _ := json.Marshal(rep)
+	title, _ := generic["title"].(string)
+	autopilot := r.Settings().Autopilot
+	v, err := r.st.UpdateVideo(id, func(v *store.Video) error {
+		v.Plan, v.Guard, v.AICheck = raw, guardRaw, ai
+		v.Title, v.Planner, v.CorpusHash = title, plannerName, hash(corpus)
+		v.Error, v.Progress = "", 0
+		switch {
+		case !rep.OK:
+			v.Status = store.StatusBlocked
+		case ai != nil && !ai.OK:
+			v.Status = store.StatusBlocked
+		default:
+			v.Status = store.StatusPlanned
+		}
+		if v.Status == store.StatusPlanned && autopilot && fromPlanner {
+			v.Status = store.StatusApproved
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("saving plan %s: %v", id, err)
+		return
+	}
+	r.st.LogVideo(id, "plan ready: %s", v.Status)
+	if v.Status == store.StatusApproved && autopilot && fromPlanner {
+		r.st.LogVideo(id, "autopilot is on: rendering without waiting for approval")
+		_ = r.EnqueueRender(id)
+	}
+}
+
+func (r *Runner) fail(id string, err error) {
+	r.st.LogVideo(id, "error: %v", err)
+	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error {
+		v.Status, v.Error = store.StatusFailed, err.Error()
+		return nil
+	})
+}
+
+// Approve marks a plan ready to render, only if both checks passed.
+func (r *Runner) Approve(id string) (*store.Video, error) {
+	p, err := r.st.Video(id)
+	if err != nil {
+		return nil, err
+	}
+	corpus, _ := r.st.Corpus(p.ProjectID)
+	return r.st.UpdateVideo(id, func(v *store.Video) error {
+		if v.Status != store.StatusPlanned {
+			return fmt.Errorf("video is %s; only a plan that passed both checks can be approved", v.Status)
+		}
+		if v.CorpusHash != hash(corpus) {
+			return errors.New("the source text changed since this plan was checked; save the plan again to re-check it")
+		}
+		v.Status = store.StatusApproved
+		v.Log = append(v.Log, time.Now().UTC().Format("15:04:05")+" approved")
+		return nil
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Guardrail (Rust)
+// ---------------------------------------------------------------------------
+
+type GuardIssue struct {
+	Severity string `json:"severity"`
+	Rule     string `json:"rule"`
+	Path     string `json:"path"`
+	Text     string `json:"text"`
+	Detail   string `json:"detail"`
+}
+
+type GuardReport struct {
+	OK             bool         `json:"ok"`
+	CheckedStrings int          `json:"checked_strings"`
+	Errors         int          `json:"errors"`
+	Warnings       int          `json:"warnings"`
+	Issues         []GuardIssue `json:"issues"`
+}
+
+func (g *GuardReport) Summary() string {
+	var b strings.Builder
+	for _, i := range g.Issues {
+		if i.Severity == "error" {
+			fmt.Fprintf(&b, "- %s: %s (in %q)\n", i.Path, i.Detail, i.Text)
+		}
+	}
+	return b.String()
+}
+
+// Guard runs `fnx guard` on a plan. The check lives in Rust so the server, the
+// terminal and Claude Code all use the same code.
+func (r *Runner) Guard(props map[string]any, corpus, projectID, kind string) (*GuardReport, error) {
+	dir, err := os.MkdirTemp("", "fnx-guard-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	plan, _ := json.Marshal(map[string]any{"kind": kind, "props": props})
+	p, err := r.st.Project(projectID)
+	if err != nil {
+		return nil, err
+	}
+	rules, _ := json.Marshal(p.Rules)
+	files := map[string][]byte{"plan.json": plan, "corpus.txt": []byte(corpus), "rules.json": rules}
+	for n, b := range files {
+		if err := os.WriteFile(filepath.Join(dir, n), b, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	cmd := exec.Command(r.cfg.FnxBin, "guard", "--json", "--plan", filepath.Join(dir, "plan.json"), "--corpus", filepath.Join(dir, "corpus.txt"), "--rules", filepath.Join(dir, "rules.json"))
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	runErr := cmd.Run()
+	var rep GuardReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		if runErr != nil {
+			return nil, fmt.Errorf("guardrail (%s) did not run: %v %s", r.cfg.FnxBin, runErr, strings.TrimSpace(errb.String()))
+		}
+		return nil, fmt.Errorf("guardrail output unreadable: %v", err)
+	}
+	if rep.Issues == nil {
+		rep.Issues = []GuardIssue{}
+	}
+	return &rep, nil
+}
+
+// ---------------------------------------------------------------------------
+// Rendering (Node + Remotion)
+// ---------------------------------------------------------------------------
+
+func (r *Runner) runRender(ctx context.Context, id string) {
+	v, err := r.st.Video(id)
+	if err != nil || v.Status != store.StatusQueued {
+		return
+	}
+	dir := r.st.VideoDir(id)
+	planPath := filepath.Join(dir, "plan.json")
+	plan, _ := json.Marshal(map[string]any{"kind": v.Kind, "props": json.RawMessage(v.Plan)})
+	if err := os.WriteFile(planPath, plan, 0o644); err != nil {
+		r.renderFail(id, err)
+		return
+	}
+	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.Status = store.StatusRendering; return nil })
+	r.st.LogVideo(id, "rendering %s", v.Kind)
+	tmpOut := filepath.Join(dir, "video.partial.mp4")
+	args := []string{filepath.Join(r.cfg.RendererDir, "scripts", "render.mjs"),
+		"--plan", planPath, "--out", tmpOut, "--thumb", filepath.Join(dir, "thumb.jpg"),
+		"--assets", r.st.AssetDir(v.ProjectID)}
+	if r.cfg.Browser != "" {
+		args = append(args, "--browser", r.cfg.Browser)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, r.cfg.NodeBin, args...)
+	cmd.Dir = r.cfg.RendererDir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		r.renderFail(id, err)
+		return
+	}
+	started := time.Now()
+	if err := cmd.Start(); err != nil {
+		r.renderFail(id, fmt.Errorf("could not start node: %w", err))
+		return
+	}
+	var failMsg string
+	var seconds float64
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		var ev struct {
+			Event    string  `json:"event"`
+			Progress float64 `json:"progress"`
+			Message  string  `json:"message"`
+			Seconds  float64 `json:"seconds"`
+		}
+		if json.Unmarshal(sc.Bytes(), &ev) != nil {
+			continue
+		}
+		switch ev.Event {
+		case "bundling":
+			r.st.LogVideo(id, "bundling templates (first render only)")
+		case "thumb":
+			_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.HasThumb = true; return nil })
+		case "progress":
+			_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.Progress = ev.Progress; return nil })
+		case "error":
+			failMsg = ev.Message
+		case "done":
+			seconds = ev.Seconds
+		}
+	}
+	waitErr := cmd.Wait()
+	if failMsg == "" && waitErr != nil {
+		failMsg = strings.TrimSpace(stderr.String())
+		if failMsg == "" {
+			failMsg = waitErr.Error()
+		}
+	}
+	if failMsg != "" {
+		if len(failMsg) > 1500 {
+			failMsg = failMsg[:1500]
+		}
+		r.renderFail(id, errors.New(failMsg))
+		return
+	}
+	if err := os.Rename(tmpOut, filepath.Join(dir, "video.mp4")); err != nil {
+		r.renderFail(id, err)
+		return
+	}
+	now := time.Now().UTC()
+	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error {
+		v.Status, v.Progress, v.HasFile, v.Duration, v.RenderedAt = store.StatusRendered, 1, true, seconds, &now
+		return nil
+	})
+	r.st.LogVideo(id, "rendered %.1f s of video in %s", seconds, time.Since(started).Round(time.Second))
+}
+
+func (r *Runner) renderFail(id string, err error) {
+	r.st.LogVideo(id, "render failed: %v", err)
+	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error {
+		v.Status, v.Error = store.StatusRenderFailed, err.Error()
+		return nil
+	})
+}

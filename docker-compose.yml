@@ -1,0 +1,13 @@
+services:
+  fortnix-wrap:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8787"
+    env_file: .env
+    environment:
+      FNX_ADDR: 0.0.0.0:8787
+    volumes:
+      - fnx-data:/data
+    restart: unless-stopped
+volumes:
+  fnx-data:
