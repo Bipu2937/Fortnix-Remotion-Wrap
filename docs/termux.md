@@ -18,6 +18,9 @@ bash termux/setup.sh --render   # with rendering (about 1 to 2 GB more)
 
 Keep the repo in Termux's home folder, not on shared storage, so Debian can see it.
 
+The script runs `pkg upgrade` first, because Termux doesn't support partial upgrades. If you see
+`CANNOT LINK EXECUTABLE "cargo": library "libssl.so..." not found`, run `pkg upgrade -y` and start the script again.
+
 ## Start it
 
 ```sh

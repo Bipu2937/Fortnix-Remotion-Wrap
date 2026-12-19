@@ -25,8 +25,18 @@ fi
 
 say() { printf '\n== %s\n' "$*"; }
 
+say "Updating Termux packages"
+# Termux doesn't support partial upgrades: a new rust with an old openssl fails with
+# "library libssl.so... not found". Upgrading everything first avoids that.
+pkg upgrade -y
+
 say "Installing build tools (git, Go, Rust)"
-pkg install -y git golang rust
+pkg install -y git golang rust openssl
+
+if ! cargo --version >/dev/null 2>&1 || ! go version >/dev/null 2>&1; then
+  echo "cargo or go does not start. Run 'pkg upgrade', then run this script again." >&2
+  exit 1
+fi
 
 say "Building fnx, the terminal tool and claim checker (Rust; this can take a while on a phone)"
 (cd "$REPO/cli" && cargo build --release)
