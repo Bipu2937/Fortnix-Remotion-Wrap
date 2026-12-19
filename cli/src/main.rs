@@ -324,6 +324,8 @@ fn print_automation(a: &Value, history: bool) {
 }
 
 fn kokoro(voice_dir: &Path, args: &[&str]) -> Result<Vec<Value>> {
+    // Absolute, because node runs inside the voice folder.
+    let voice_dir = &std::fs::canonicalize(voice_dir).unwrap_or_else(|_| voice_dir.to_path_buf());
     let script = voice_dir.join("kokoro.mjs");
     if !script.exists() {
         bail!(
