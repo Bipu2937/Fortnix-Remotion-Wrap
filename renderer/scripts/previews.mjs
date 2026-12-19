@@ -109,9 +109,14 @@ for (const job of jobs) {
   }
   const bytes = readFileSync(file);
   console.log(JSON.stringify({ preview: job.name, kb: Math.round(bytes.length / 1024), seconds: (Date.now() - t0) / 1000 }));
-  if (args.log) console.log(`PREVIEW-BEGIN ${job.name}.webm\n${bytes.toString("base64")}\nPREVIEW-END ${job.name}.webm`);
+  if (args.log) {
+    // Short lines, so the build log keeps every one of them.
+    const b64 = bytes.toString("base64").match(/.{1,4000}/g).join("\n");
+    console.log(`PREVIEW-BEGIN ${job.name}.webm\n${b64}\nPREVIEW-END ${job.name}.webm`);
+  }
 }
 if (failed) {
   console.error(`${failed} preview(s) failed`);
-  process.exit(1);
+  // Not process.exit: that would cut off the output still waiting to be written to the log.
+  process.exitCode = 1;
 }

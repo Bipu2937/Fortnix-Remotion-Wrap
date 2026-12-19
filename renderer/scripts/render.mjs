@@ -21,7 +21,7 @@
 //   {"event":"error","message":"..."}
 
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, statfsSync, writeFileSync, writeSync } from "node:fs";
 import { freemem, tmpdir, totalmem } from "node:os";
 import { createServer } from "node:http";
 import { basename, extname, join, resolve, dirname } from "node:path";
@@ -41,7 +41,8 @@ const OUTPUTS = {
   preview: { codec: "vp8", crf: 38, imageFormat: "jpeg", jpegQuality: 75, muted: true },
 };
 
-const emit = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+// Written straight to the file descriptor, so nothing is lost when an error ends the process.
+const emit = (obj) => writeSync(1, JSON.stringify(obj) + "\n");
 const fail = (message) => {
   emit({ event: "error", message });
   process.exit(1);
@@ -284,6 +285,17 @@ const main = async () => {
       b = Math.max(a + 1, Math.min(b, n - 1));
       frameRange = [a, b];
     }
+    // Encoders want whole, even frame sizes: step the scale down until both sides are.
+    const fitScale = (want) => {
+      if (want >= 1) return want;
+      for (let x = Math.round(want * 1000); x > 50; x -= 5) {
+        const sc = x / 1000;
+        const w = composition.width * sc;
+        const hgt = composition.height * sc;
+        if (Number.isInteger(w) && Number.isInteger(hgt) && w % 2 === 0 && hgt % 2 === 0) return sc;
+      }
+      return want;
+    };
     let last = -1;
     const asked = args.concurrency ? Number(args.concurrency) : process.env.FNX_RENDER_CONCURRENCY ? Number(process.env.FNX_RENDER_CONCURRENCY) : null;
     const MB = 1024 ** 2;
@@ -303,7 +315,7 @@ const main = async () => {
           ...common,
           composition,
           ...outCfg,
-          scale: tr.scale,
+          scale: fitScale(tr.scale),
           frameRange,
           outputLocation: out,
           overwrite: true,
