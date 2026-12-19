@@ -3,6 +3,7 @@
 #
 #   bash termux/setup.sh            # web app, planner, claim checks, fnx, API, MCP
 #   bash termux/setup.sh --render   # also installs Debian inside Termux so videos can render
+#   bash termux/setup.sh --voice    # --render plus Kokoro, the free on-device voice-over
 #
 # Run it from anywhere; it works in the repo it lives in. Safe to run again.
 set -euo pipefail
@@ -10,10 +11,12 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DISTRO="${FNX_DISTRO:-debian}"
 RENDER=0
+VOICE=0
 for a in "$@"; do
   case "$a" in
     --render) RENDER=1 ;;
-    -h|--help) sed -n 2,7p "$0"; exit 0 ;;
+    --voice) RENDER=1; VOICE=1 ;;
+    -h|--help) sed -n 2,8p "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -86,6 +89,14 @@ if [ "$RENDER" = 1 ]; then
   printf '#!%s/bin/bash\nexec bash %q "$@"\n' "$PREFIX" "$REPO/termux/node-in-debian" > "$REPO/termux/.node"
   chmod +x "$REPO/termux/.node"
   printf 'export NODE_BIN=%q\nexport FNX_DISTRO=%q\n' "$REPO/termux/.node" "$DISTRO" >> "$ENVFILE"
+
+  if [ "$VOICE" = 1 ]; then
+    say "Installing Kokoro, the on-device voice-over"
+    # Same trick as the renderer: Termux's npm, asking for the Linux ARM builds Debian runs.
+    (cd "$REPO/voice" && npm ci --os=linux --cpu=arm64 --ignore-scripts --no-audit --no-fund)
+    echo "Kokoro downloads its model (about 90 MB) the first time it speaks."
+    echo "Try it:  NODE_BIN=$REPO/termux/.node $REPO/cli/target/release/fnx speak --voice-dir $REPO/voice --text 'Hello from Fortnix' --out ~/hello.wav"
+  fi
 fi
 
 say "Done"
@@ -93,4 +104,7 @@ echo "Start it with:  bash $REPO/termux/start.sh"
 echo "Then open http://127.0.0.1:8787 in your phone's browser."
 if [ "$RENDER" = 0 ]; then
   echo "Rendering is off. Run 'bash termux/setup.sh --render' to turn it on."
+fi
+if [ "$VOICE" = 0 ]; then
+  echo "For free voice-overs on the phone, run 'bash termux/setup.sh --voice'."
 fi

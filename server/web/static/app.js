@@ -213,18 +213,20 @@ async function route() {
   stopPolling();
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean);
   // Mark the current section in the sidebar and the bottom tabs.
-  const section = parts[0] === "integrations" || parts[0] === "settings" ? parts[0] : "";
+  const section = parts[0] === "integrations" || parts[0] === "automations" ? parts[0] : parts[0] === "settings" || parts[0] === "keys" ? "settings" : "";
   for (const a of document.querySelectorAll("[data-nav]")) {
     if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   window.scrollTo(0, 0);
-  const crumb = { "": "Products", integrations: "Integrations", settings: "Settings" }[section];
+  const crumb = parts[0] === "keys" ? "Settings / Key guide" : { "": "Products", integrations: "Integrations", automations: "Automations", settings: "Settings" }[section];
   for (const el of document.querySelectorAll("[data-crumb]")) el.textContent = parts[0] === "p" || parts[0] === "v" ? "Products / " + (parts[0] === "p" ? "Product" : "Video") : crumb;
   try {
     if (parts[0] === "token") return viewToken();
     if (parts[0] === "settings") return await viewSettings();
     if (parts[0] === "integrations") return await viewIntegrations();
+    if (parts[0] === "automations") return await viewAutomations();
+    if (parts[0] === "keys") return await viewKeys(parts[1]);
     if (parts[0] === "p" && parts[1]) return await viewProject(parts[1]);
     if (parts[0] === "v" && parts[1]) return await viewVideo(parts[1]);
     return await viewProjects();
@@ -908,8 +910,8 @@ function studioPanel(v, reload, settings) {
   const id = v.id;
   // Say up front why voice-over can't run, instead of an error after the tap.
   const hasVoiceText = (v.plan?.scenes || []).some((s) => (s.voiceover || "").trim());
-  const voiceBlocked = !settings?.elevenLabsKeySet
-    ? h("p", { class: "hint" }, "Voice-over uses your ElevenLabs account. ", h("a", { href: "#/settings" }, "Add your key in Settings"), " to turn it on.")
+  const voiceBlocked = !settings?.voiceEngineInUse
+    ? h("p", { class: "hint" }, "No voice is set up yet. Install Kokoro (free, on this device) or add an ElevenLabs key. ", howTo("kokoro", "How"))
     : !hasVoiceText ? h("p", { class: "hint" }, "Add a voice-over line to a scene in the script below, then save, to turn this on.") : null;
   const busy = BUSY.has(v.status);
   const sb = v.storyboard;
@@ -1148,6 +1150,176 @@ function planEditor(plan, v) {
   return box;
 }
 
+// ---------- automations ----------
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function triggerText(t) {
+  switch (t.type) {
+    case "daily": return `Every day at ${t.at}`;
+    case "weekly": return `Every ${WEEKDAYS[t.weekday || 0]} at ${t.at}`;
+    case "hours": return t.hours === 1 ? "Every hour" : `Every ${t.hours} hours`;
+    case "folder": return `When new files land in ${t.folder}`;
+  }
+  return "Only when you run it";
+}
+
+async function viewAutomations() {
+  const [list, projects, ig] = await Promise.all([api("GET", "/automations"), api("GET", "/projects"), api("GET", "/integrations").catch(() => ({ accounts: [] }))]);
+  const reload = () => viewAutomations();
+
+  // The form to add one.
+  const name = h("input", { placeholder: "For example: Monday promo" });
+  const product = h("select", {}, projects.map((p) => h("option", { value: p.id }, p.name)));
+  const ttype = h("select", {},
+    h("option", { value: "daily" }, "Every day"), h("option", { value: "weekly" }, "Every week"),
+    h("option", { value: "hours" }, "Every few hours"), h("option", { value: "folder" }, "When new files land in a folder"),
+    h("option", { value: "manual" }, "Only when I run it"));
+  const at = h("input", { type: "time", value: "09:00" });
+  const weekday = h("select", {}, WEEKDAYS.map((d, i) => h("option", { value: String(i) }, d)));
+  weekday.value = "1";
+  const hours = h("input", { type: "number", min: "1", max: "720", value: "24" });
+  const folder = h("input", { placeholder: "/data/data/com.termux/files/home/storage/pictures/Fortnix" });
+  const atBox = h("div", {}, h("label", {}, "Time (this device's clock)"), at);
+  const dayBox = h("div", {}, h("label", {}, "Day"), weekday);
+  const hoursBox = h("div", {}, h("label", {}, "Every how many hours"), hours);
+  const folderBox = h("div", { style: "flex-basis:100%" }, h("label", {}, "Folder on this device"), folder,
+    h("p", { class: "hint" }, "New pictures, clips, audio and text files in it are added to the product, then a video is made. Files already there are left alone. In Termux, run termux-setup-storage once to reach your phone's folders."));
+  const showTrigger = () => {
+    const t = ttype.value;
+    atBox.hidden = !(t === "daily" || t === "weekly");
+    dayBox.hidden = t !== "weekly";
+    hoursBox.hidden = t !== "hours";
+    folderBox.hidden = t !== "folder";
+  };
+  ttype.addEventListener("change", showTrigger);
+  showTrigger();
+  const kind = h("select", {}, Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v.label)));
+  const preset = h("select", {}, h("option", { value: "" }, "Product default"), Object.entries(PRESETS).map(([k, v]) => h("option", { value: k }, v.split(":")[0])));
+  const brief = h("input", { placeholder: "Optional: what each video should focus on" });
+  const render = h("input", { type: "checkbox" });
+  const accBoxes = (ig.accounts || []).map((a) => ({ a, c: h("input", { type: "checkbox", value: a.id }) }));
+  const pubBox = h("div", { class: "checkgrid" }, accBoxes.map(({ a, c }) => h("label", { class: "row", style: "margin:0;font-weight:500" }, c, `${a.name} (${PLATFORM_LABEL[a.platform] || a.platform})`)));
+  const add = async (e) => {
+    e.preventDefault();
+    const trigger = { type: ttype.value };
+    if (trigger.type === "daily" || trigger.type === "weekly") trigger.at = at.value;
+    if (trigger.type === "weekly") trigger.weekday = Number(weekday.value);
+    if (trigger.type === "hours") trigger.hours = Number(hours.value);
+    if (trigger.type === "folder") trigger.folder = folder.value.trim();
+    const publish = accBoxes.filter((x) => x.c.checked).map((x) => ({ accountId: x.a.id }));
+    try {
+      await api("POST", "/automations", { name: name.value.trim(), projectId: product.value, trigger, kind: kind.value,
+        style: preset.value ? { preset: preset.value } : undefined, brief: brief.value.trim(), autoRender: render.checked, publish });
+      toast("Automation added");
+      reload();
+    } catch (err) { toast(err.message, true); }
+  };
+  const form = projects.length
+    ? h("form", { class: "card", onsubmit: add },
+        h("h2", {}, "New automation"),
+        h("p", { class: "muted small" }, "Runs on this device while the server is on. Each run makes a new video about the product from its latest material."),
+        h("div", { class: "row" }, h("div", {}, h("label", {}, "Name"), name), h("div", {}, h("label", {}, "Product"), product)),
+        h("div", { class: "row" }, h("div", {}, h("label", {}, "When"), ttype), atBox, dayBox, hoursBox, folderBox),
+        h("div", { class: "row" }, h("div", {}, h("label", {}, "Video type"), kind), h("div", {}, h("label", {}, "Look"), preset)),
+        h("label", {}, "Brief"), brief,
+        h("label", { class: "row", style: "margin-top:14px;font-weight:500" }, render, "Approve and render on its own when the claim checks pass"),
+        accBoxes.length ? h("div", {}, h("label", {}, "Then post to (needs the box above)"), pubBox) : h("p", { class: "hint" }, "Connect accounts in Integrations to post automatically."),
+        h("div", { style: "margin-top:16px" }, h("button", { class: "primary", type: "submit" }, "Add automation")))
+    : h("div", { class: "card" }, h("h2", {}, "New automation"), h("p", { class: "muted" }, "Add a product first, then come back here."), h("a", { class: "btn", href: "#/" }, "Add a product"));
+
+  const cards = list.map((a) => {
+    const lastRun = a.runs[0];
+    const toggle = h("button", { onclick: async () => {
+      await api("PATCH", "/automations/" + a.id, { enabled: !a.enabled }).catch((e) => toast(e.message, true));
+      reload();
+    } }, a.enabled ? "Pause" : "Resume");
+    const runNow = h("button", { class: "primary", onclick: async () => {
+      try {
+        const r = await api("POST", `/automations/${a.id}/run`);
+        toast("Making a video");
+        const vid = r.runs[0]?.videoId;
+        if (vid) location.hash = "#/v/" + vid;
+        else reload();
+      } catch (e) { toast(e.message, true); }
+    } }, "Run now");
+    const del = h("button", { class: "danger", onclick: async () => {
+      if (!confirm(`Delete the automation "${a.name}"? Its videos stay.`)) return;
+      await api("DELETE", "/automations/" + a.id).catch((e) => toast(e.message, true));
+      reload();
+    } }, "Delete");
+    const history = a.runs.length
+      ? h("ul", { class: "list" }, a.runs.slice(0, 8).map((r) => h("li", {},
+          h("div", {}, h("div", { class: "small" }, fmtTime(r.at)), h("div", { class: "muted small" }, r.reason)),
+          r.error ? h("span", { class: "badge s-failed" }, r.error)
+            : r.videoId ? h("a", { href: "#/v/" + r.videoId }, h("span", { class: "badge s-" + (r.status || "") }, statusText(r.status) || r.status)) : null)))
+      : h("p", { class: "muted small" }, "No runs yet.");
+    return h("div", { class: "card auto-card" },
+      h("div", { class: "spread" },
+        h("div", {}, h("h2", { style: "margin:0" }, a.name), h("div", { class: "muted small" }, `${a.product || "Deleted product"} · ${KINDS[a.kind]?.label || a.kind}${a.autoRender ? " · renders on its own" : " · waits for your approval"}${a.publish?.length ? ` · posts to ${a.publish.length} account${a.publish.length === 1 ? "" : "s"}` : ""}`)),
+        h("span", { class: "badge " + (a.enabled ? "s-rendered" : "") }, a.enabled ? "On" : "Paused")),
+      h("div", { class: "facts", style: "margin-top:12px" },
+        h("div", {}, h("span", {}, "When"), triggerText(a.trigger)),
+        a.nextRun ? h("div", {}, h("span", {}, "Next run"), fmtTime(a.nextRun)) : null,
+        lastRun ? h("div", {}, h("span", {}, "Last run"), fmtTime(lastRun.at)) : null),
+      h("div", { class: "row", style: "margin-top:12px" }, runNow, toggle, del),
+      h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, `History (${a.runs.length})`), history));
+  });
+
+  mount(
+    h("div", { class: "spread", style: "margin-bottom:6px" }, h("h1", { style: "margin:0" }, "Automations"),
+      h("span", { class: "muted small" }, "CLI: fnx auto list, fnx auto add, fnx auto run")),
+    h("p", { class: "muted", style: "max-width:760px" }, "Videos about your products, made on this device on a schedule or when new files arrive. Nothing is posted unless you tick accounts below."),
+    h("div", { class: "cols" },
+      form,
+      h("div", {}, cards.length ? cards : h("div", { class: "card" }, h("h2", {}, "No automations yet"),
+        h("p", { class: "muted" }, "Add one to get a fresh promo every Monday, or a video each time you save new screenshots to a folder.")))));
+  if (list.some((a) => a.runs.some((r) => BUSY.has(r.status)))) pollTimer = setTimeout(reload, 4000);
+}
+
+// ---------- key guide ----------
+
+// A small "How to get this" link to the step-by-step guide for one key.
+const howTo = (id, text = "How to get this") => h("a", { class: "howto", href: "#/keys/" + id }, text);
+
+// The same Kokoro voices as voice/kokoro.mjs.
+const KOKORO_VOICES = {
+  af_heart: "Heart (US, female, warm)", af_bella: "Bella (US, female)", af_nicole: "Nicole (US, female, soft)", af_sarah: "Sarah (US, female)",
+  af_sky: "Sky (US, female)", am_michael: "Michael (US, male)", am_fenrir: "Fenrir (US, male, deep)", am_puck: "Puck (US, male, lively)",
+  bf_emma: "Emma (UK, female)", bf_isabella: "Isabella (UK, female)", bm_george: "George (UK, male)", bm_fable: "Fable (UK, male)",
+};
+
+async function viewKeys(open) {
+  const list = await api("GET", "/guide/keys");
+  const sections = [];
+  let cur = null;
+  for (const { key: k, done } of list) {
+    if (!cur || cur.name !== k.section) {
+      cur = { name: k.section, items: [] };
+      sections.push(cur);
+    }
+    const body = h("div", { class: "guide-body" },
+      h("p", {}, k.what),
+      h("div", { class: "facts" },
+        h("div", {}, h("span", {}, "Needed"), k.need),
+        h("div", {}, h("span", {}, "Cost"), k.cost),
+        k.where ? h("div", {}, h("span", {}, "Where"), h("a", { href: k.where, target: "_blank", rel: "noopener noreferrer" }, k.where.replace(/^https:\/\//, ""))) : null),
+      h("ol", { class: "guide-steps" }, k.steps.map((st) => h("li", {}, st))),
+      h("p", { class: "small" }, h("b", {}, "Where it goes: "), k.paste),
+      k.env ? h("p", { class: "small" }, h("b", {}, "Environment variable: "), h("code", {}, k.env)) : null,
+      k.cli ? h("div", { class: "small" }, h("b", {}, "CLI"), h("pre", {}, k.cli)) : null,
+      ...(k.notes || []).map((n) => h("p", { class: "note small", style: "margin-top:10px" }, n)));
+    const det = h("details", { class: "card guide", id: "key-" + k.id, open: k.id === open },
+      h("summary", {}, h("b", {}, k.title), h("span", { class: "badge " + (done ? "s-rendered" : "") }, done ? "Set up" : "Not set")), body);
+    cur.items.push(det);
+  }
+  mount(
+    h("div", { class: "spread", style: "margin-bottom:8px" }, h("div", {}, h("a", { href: "#/settings", class: "small" }, "Settings"), h("h1", {}, "Where to get each key"))),
+    h("p", { class: "muted", style: "max-width:760px" }, "None of these are needed to make videos: the offline engine works with no key. Open one for the steps. The same guide is in docs/keys.md, and fnx keys prints it."),
+    ...sections.map((sec) => h("section", { style: "margin-top:22px" }, h("h3", {}, sec.name), ...sec.items)));
+  if (open) document.getElementById("key-" + open)?.scrollIntoView({ block: "start" });
+}
+
 // ---------- settings ----------
 
 async function viewSettings() {
@@ -1162,6 +1334,27 @@ async function viewSettings() {
   const voiceKey = h("input", { type: "password", autocomplete: "off", placeholder: s.elevenLabsKeySet ? "Saved" : "ElevenLabs API key" });
   const voiceId = h("input", { value: s.voiceId || "", placeholder: "Voice ID from your ElevenLabs voice library" });
   const ttsModel = h("input", { value: s.ttsModel || "", placeholder: "eleven_multilingual_v2" });
+  let voiceEngine = s.voiceEngine || "";
+  const kokoroVoice = h("select", {}, Object.entries(KOKORO_VOICES).map(([k, v]) => h("option", { value: k }, v)));
+  kokoroVoice.value = s.kokoroVoice || "af_heart";
+  const kokoroSpeed = h("input", { type: "number", min: "0.5", max: "2", step: "0.05", value: s.kokoroSpeed || 1 });
+  const engineChoices = [
+    ["", "Automatic", "ElevenLabs when a key is saved, otherwise Kokoro."],
+    ["kokoro", "Kokoro on this device", "Free, no account. Runs here and works offline after a 90 MB download the first time."],
+    ["elevenlabs", "ElevenLabs", "Your ElevenLabs account, billed there. Many languages, exact word timings."],
+  ];
+  const engineEls = engineChoices.map(([val, title, desc]) => {
+    const radio = h("input", { type: "radio", name: "voiceEngine", value: val, checked: val === voiceEngine });
+    const el = h("label", { class: "choice" + (val === voiceEngine ? " on" : ""), style: "color:var(--text);font-size:15px;font-weight:400" },
+      radio, h("div", {}, h("b", {}, title), h("div", { class: "muted small" }, desc)));
+    radio.addEventListener("change", () => {
+      voiceEngine = val;
+      engineEls.forEach((x) => x.classList.remove("on"));
+      el.classList.add("on");
+    });
+    return el;
+  });
+  const engineNow = { kokoro: "Kokoro", elevenlabs: "ElevenLabs" }[s.voiceEngineInUse];
 
   const choices = [
     ["anthropic", "Claude with an Anthropic API key", "Best quality. Uses a key from the Claude Console (it starts with sk-ant-api). Billed per use on that account."],
@@ -1186,6 +1379,9 @@ async function viewSettings() {
     if (voiceKey.value.trim()) body.elevenLabsApiKey = voiceKey.value.trim();
     body.voiceId = voiceId.value.trim();
     body.ttsModel = ttsModel.value.trim();
+    body.voiceEngine = voiceEngine;
+    body.kokoroVoice = kokoroVoice.value;
+    body.kokoroSpeed = Number(kokoroSpeed.value) || 0;
     try {
       await api("PUT", "/settings", body);
       toast("Settings saved");
@@ -1195,12 +1391,24 @@ async function viewSettings() {
   };
 
   mount(
-    h("h1", {}, "Settings"),
+    h("div", { class: "spread", style: "margin-bottom:16px" }, h("h1", { style: "margin:0" }, "Settings"),
+      h("a", { class: "btn", href: "#/keys" }, "Where to get each key")),
     h("div", { class: "cols" },
+      h("div", { class: "card" },
+        h("h2", {}, "Publishing"),
+        h("label", { class: "row", style: "color:var(--text);font-size:15px" }, autopilot, "Autopilot: approve and render plans that pass both checks"),
+        h("p", { class: "muted small" }, "Off by default. With it off, nothing renders until you press Approve. With it on, accounts marked Auto-publish also get each new video."),
+        h("label", {}, "Disclosure line on every video"), disclosure,
+        h("div", { class: "label-row" }, h("label", {}, "Public address"), howTo("public-address")), publicUrl,
+        h("p", { class: "muted small" }, s.adminTokenSet
+          ? "The HTTPS address the internet reaches this server at. Instagram and TikTok download videos from it, and platform sign-ins return to it."
+          : "Set FNX_ADMIN_TOKEN and restart before adding a public address, so strangers cannot use this server. ", s.adminTokenSet ? null : howTo("admin-token", "How")),
+        h("div", { style: "margin-top:20px" }, h("button", { class: "primary", onclick: save }, "Save settings"))),
+      h("div", {},
       h("div", { class: "card" },
         h("h2", {}, "Who plans your videos"),
         choiceEls,
-        h("label", {}, "Anthropic API key"), key,
+        h("div", { class: "label-row" }, h("label", {}, "Anthropic API key"), howTo("anthropic")), key,
         s.apiKeySource === "settings" ? h("button", { class: "link", onclick: async () => {
           await api("PUT", "/settings", { clearApiKey: true }).catch((e) => toast(e.message, true));
           viewSettings();
@@ -1208,26 +1416,26 @@ async function viewSettings() {
         h("p", { class: "note", style: "margin-top:12px" },
           "Why not a Claude.ai sign-in token? Anthropic does not allow Claude Pro or Max sign-in tokens to be used by other apps, so this app never asks for one. Use an API key, or let it call Claude Code that is already signed in on this machine."),
         h("label", {}, "Model"), model,
-        h("label", {}, "Claude Code command"), claudePath),
+        h("div", { class: "label-row" }, h("label", {}, "Claude Code command"), howTo("claude-code", "Set up Claude Code")), claudePath),
       h("div", { class: "card" },
-        h("h2", {}, "Publishing"),
-        h("label", { class: "row", style: "color:var(--text);font-size:15px" }, autopilot, "Autopilot: approve and render plans that pass both checks"),
-        h("p", { class: "muted small" }, "Off by default. With it off, nothing renders until you press Approve. With it on, accounts marked Auto-publish also get each new video."),
-        h("label", {}, "Disclosure line on every video"), disclosure,
-        h("label", {}, "Public address"), publicUrl,
-        h("p", { class: "muted small" }, s.adminTokenSet
-          ? "The HTTPS address the internet reaches this server at. Instagram and TikTok download videos from it, and platform sign-ins return to it."
-          : "Set FNX_ADMIN_TOKEN and restart before adding a public address, so strangers cannot use this server."),
-        h("h2", { style: "margin-top:24px" }, "Voice-over"),
-        h("p", { class: "muted small" }, "Narration uses your own ElevenLabs account and is billed there. The narrator only says lines that passed the claim check, and captions follow each word."),
-        h("label", {}, "ElevenLabs API key"), voiceKey,
+        h("h2", {}, "Voice-over"),
+        h("p", { class: "muted small" }, "The narrator only says lines that passed the claim check, and captions follow the words. ",
+          engineNow ? `Voice-overs use ${engineNow} now.` : "No voice is set up yet."),
+        engineEls,
+        h("p", { class: s.kokoroReady ? "hint" : "note small" }, s.kokoroReady
+          ? "Kokoro is installed on this machine."
+          : "Kokoro is not installed yet. On a computer run make voice; in Termux run bash termux/setup.sh --voice. ", s.kokoroReady ? null : howTo("kokoro", "Steps")),
+        h("div", { class: "row" },
+          h("div", {}, h("label", {}, "Kokoro voice"), kokoroVoice),
+          h("div", {}, h("label", {}, "Speed (0.5 to 2)"), kokoroSpeed)),
+        h("div", { class: "label-row" }, h("label", {}, "ElevenLabs API key"), howTo("elevenlabs")), voiceKey,
         s.elevenLabsKeySet ? h("button", { class: "link", onclick: async () => {
           await api("PUT", "/settings", { clearElevenLabsApiKey: true }).catch((e) => toast(e.message, true));
           viewSettings();
         } }, "Remove saved key") : null,
-        h("label", {}, "Voice ID"), voiceId,
-        h("label", {}, "Model"), ttsModel,
-        h("div", { style: "margin-top:20px" }, h("button", { class: "primary", onclick: save }, "Save settings")))));
+        h("label", {}, "ElevenLabs voice ID"), voiceId,
+        h("label", {}, "ElevenLabs model"), ttsModel,
+        h("div", { style: "margin-top:20px" }, h("button", { class: "primary", onclick: save }, "Save settings"))))));
 }
 
 // ---------- integrations ----------
@@ -1328,9 +1536,9 @@ async function viewIntegrations() {
     h("p", { class: "muted small" }, "Register an app with each platform you post to and paste its id and secret here. Secrets are stored encrypted."),
     ig.publicUrl ? h("div", {}, h("label", {}, "Redirect addresses to add to each app"), redirects.map(([p, u]) => h("div", { style: "margin-bottom:6px" }, h("span", { class: "muted small" }, p), copyable(u))))
       : h("p", { class: "note" }, "Set the public address in Settings first. Sign-in with Meta, Google and TikTok, and posting to Instagram and TikTok, need an HTTPS address the internet can reach."),
-    h("h3", { style: "margin-top:14px" }, "Meta (Facebook and Instagram)"), a.metaAppId, h("div", { style: "height:8px" }), a.metaAppSecret,
-    h("h3", { style: "margin-top:14px" }, "Google (YouTube)"), a.googleClientId, h("div", { style: "height:8px" }), a.googleClientSecret,
-    h("h3", { style: "margin-top:14px" }, "TikTok"), a.tiktokClientKey, h("div", { style: "height:8px" }), a.tiktokClientSecret,
+    h("div", { class: "label-row", style: "margin-top:14px" }, h("h3", { style: "margin:0" }, "Meta (Facebook and Instagram)"), howTo("meta")), a.metaAppId, h("div", { style: "height:8px" }), a.metaAppSecret,
+    h("div", { class: "label-row", style: "margin-top:14px" }, h("h3", { style: "margin:0" }, "Google (YouTube)"), howTo("google")), a.googleClientId, h("div", { style: "height:8px" }), a.googleClientSecret,
+    h("div", { class: "label-row", style: "margin-top:14px" }, h("h3", { style: "margin:0" }, "TikTok"), howTo("tiktok")), a.tiktokClientKey, h("div", { style: "height:8px" }), a.tiktokClientSecret,
     h("div", { style: "margin-top:14px" }, h("button", { onclick: async () => {
       const body = {};
       for (const [k, el] of Object.entries(a)) body[k] = el.value.trim();
@@ -1340,7 +1548,7 @@ async function viewIntegrations() {
   // API keys
   const keyName = h("input", { placeholder: "Name, for example n8n" });
   const keysCard = h("div", { class: "card" },
-    h("h2", {}, "API keys"),
+    h("div", { class: "spread" }, h("h2", { style: "margin:0" }, "API keys"), howTo("api-key", "What these are for")),
     h("p", { class: "muted small" }, "For n8n, Zapier, Make or your own scripts. Send it as Authorization: Bearer <key>."),
     ig.apiKeys.length ? h("ul", { class: "list" }, ig.apiKeys.map((k) => h("li", {},
       h("div", {}, h("b", {}, k.name), h("div", { class: "muted small" }, `${k.prefix}... · last used ${k.lastUsed ? fmtTime(k.lastUsed) : "never"}`)),
@@ -1400,7 +1608,7 @@ async function viewIntegrations() {
     h("p", { class: "muted small" }, "One call makes a video from your material, checks it, renders it and posts it. Without autoApprove it waits for you to approve. Full reference: ",
       h("a", { href: "/openapi.yaml", target: "_blank" }, "openapi.yaml"), "."),
     h("pre", { style: "white-space:pre-wrap" }, example),
-    h("h3", { style: "margin-top:14px" }, "GitHub releases"),
+    h("div", { class: "label-row", style: "margin-top:14px" }, h("h3", { style: "margin:0" }, "GitHub releases"), howTo("github", "Set it up")),
     h("p", { class: "muted small" }, "In your repository, add a webhook with this address, content type application/json, the secret below, and only Releases events. Each published release becomes a release video waiting for your approval."),
     projects.length ? projects.map((p) => h("div", { style: "margin-bottom:6px" }, h("span", { class: "muted small" }, p.name), copyable(`${base}/api/v1/hooks/github/${p.id}`)))
       : h("p", { class: "muted small" }, "Create a product first."),

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -249,10 +250,43 @@ func wordsFromAlignment(chars []string, starts, ends []float64) []word {
 	return out
 }
 
+// KokoroReady says whether Kokoro (voice/ with its packages installed) is on this machine.
+func (r *Runner) KokoroReady() bool {
+	if r.cfg.VoiceDir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(r.cfg.VoiceDir, "node_modules", "kokoro-js", "package.json"))
+	return err == nil
+}
+
+// VoiceEngine is who will speak a voice-over: "elevenlabs", "kokoro", or "" when neither is set up.
+func (r *Runner) VoiceEngine() string {
+	s := r.Settings()
+	switch s.VoiceEngine {
+	case "kokoro":
+		return "kokoro"
+	case "elevenlabs":
+		return "elevenlabs"
+	}
+	if s.ElevenLabsAPIKey != "" {
+		return "elevenlabs"
+	}
+	if r.KokoroReady() {
+		return "kokoro"
+	}
+	return ""
+}
+
 func (r *Runner) VoiceOver(id string) error {
 	s := r.Settings()
-	if s.ElevenLabsAPIKey == "" {
-		return errors.New("add your ElevenLabs API key in Settings to make voice-overs")
+	engine := r.VoiceEngine()
+	switch {
+	case engine == "":
+		return errors.New("no voice is set up: install Kokoro (free, runs on this machine: make voice, or termux/setup.sh --voice) or add an ElevenLabs key in Settings")
+	case engine == "elevenlabs" && s.ElevenLabsAPIKey == "":
+		return errors.New("add your ElevenLabs API key in Settings, or switch the voice to Kokoro")
+	case engine == "kokoro" && !r.KokoroReady():
+		return errors.New("Kokoro is not installed on this machine: run make voice (or termux/setup.sh --voice)")
 	}
 	v, err := r.st.Video(id)
 	if err != nil {
@@ -276,13 +310,156 @@ func (r *Runner) VoiceOver(id string) error {
 	if n == 0 {
 		return errors.New("no scene has voice-over text; add it in the script first")
 	}
+	voiceName := s.VoiceID
+	if engine == "kokoro" {
+		voiceName = kokoroVoice(s)
+	}
 	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error {
-		v.VoiceOver = &store.VoiceOver{Status: "generating", Voice: s.VoiceID, Scenes: n, At: time.Now().UTC()}
+		v.VoiceOver = &store.VoiceOver{Status: "generating", Voice: voiceName, Engine: engine, Scenes: n, At: time.Now().UTC()}
 		return nil
 	})
-	go r.runVoiceOver(id, props, s)
+	if engine == "kokoro" {
+		go r.runKokoro(id, props, s)
+	} else {
+		go r.runVoiceOver(id, props, s)
+	}
 	return nil
 }
+
+func kokoroVoice(s store.Settings) string {
+	if s.KokoroVoice != "" {
+		return s.KokoroVoice
+	}
+	return "af_heart"
+}
+
+// runKokoro speaks every scene's voice-over with Kokoro on this machine. Kokoro gives no word
+// timings, so captions spread each line over its audio by word length, pausing at punctuation.
+func (r *Runner) runKokoro(id string, props map[string]any, s store.Settings) {
+	fail := func(err error) {
+		r.st.LogVideo(id, "voice-over failed: %v", err)
+		_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.VoiceOver.Status, v.VoiceOver.Error = "failed", err.Error(); return nil })
+	}
+	scs, _ := props["scenes"].([]any)
+	type job struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	var jobs []job
+	texts := map[string]string{}
+	for i, x := range scs {
+		sc, _ := x.(map[string]any)
+		text := strings.TrimSpace(strOf(sc["voiceover"]))
+		if sc == nil || text == "" {
+			continue
+		}
+		jid := fmt.Sprintf("vo-%02d", i+1)
+		jobs = append(jobs, job{ID: jid, Text: text})
+		texts[jid] = text
+	}
+	dir := r.st.VideoDir(id)
+	jobsFile := filepath.Join(dir, "voice-jobs.json")
+	raw, _ := json.Marshal(jobs)
+	if err := os.WriteFile(jobsFile, raw, 0o644); err != nil {
+		fail(err)
+		return
+	}
+	defer os.Remove(jobsFile)
+	args := []string{filepath.Join(r.cfg.VoiceDir, "kokoro.mjs"), "--jobs", jobsFile, "--outdir", dir, "--voice", kokoroVoice(s)}
+	if s.KokoroSpeed > 0 {
+		args = append(args, "--speed", strconv.FormatFloat(s.KokoroSpeed, 'f', 2, 64))
+	}
+	ctx, cancel := context.WithTimeout(r.baseCtx(), 30*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, r.cfg.NodeBin, args...)
+	cmd.Dir = r.cfg.VoiceDir
+	ownGroup(cmd)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	seconds := map[string]float64{}
+	var failMsg string
+	for _, line := range strings.Split(string(out), "\n") {
+		var ev struct {
+			Event   string  `json:"event"`
+			ID      string  `json:"id"`
+			Seconds float64 `json:"seconds"`
+			Message string  `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &ev) != nil {
+			continue
+		}
+		switch ev.Event {
+		case "loading":
+			r.st.LogVideo(id, "loading Kokoro (the first time downloads the model, about 90 MB)")
+		case "done":
+			seconds[ev.ID] = ev.Seconds
+		case "error":
+			failMsg = ev.Message
+		}
+	}
+	if failMsg == "" && err != nil {
+		failMsg = strings.TrimSpace(truncate(stderr.String(), 600))
+		if failMsg == "" {
+			failMsg = err.Error()
+		}
+	}
+	if failMsg != "" {
+		fail(errors.New(failMsg))
+		return
+	}
+	for i, x := range scs {
+		sc, _ := x.(map[string]any)
+		jid := fmt.Sprintf("vo-%02d", i+1)
+		dur, ok := seconds[jid]
+		if sc == nil || !ok {
+			continue
+		}
+		sc["narration"] = map[string]any{"audio": "video:" + jid + ".wav", "words": spreadWords(texts[jid], dur), "duration": dur}
+	}
+	raw, _ = json.Marshal(props)
+	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error {
+		v.Plan = raw
+		v.VoiceOver.Status, v.VoiceOver.Error, v.VoiceOver.At = "ready", "", time.Now().UTC()
+		v.Storyboard, v.VisualCheck = nil, nil
+		return nil
+	})
+	r.st.LogVideo(id, "voice-over ready (Kokoro, %s)", kokoroVoice(s))
+}
+
+// spreadWords estimates word timings over an audio clip of the given length: each word gets
+// time in proportion to its letters, and a comma or full stop adds a short pause after it.
+func spreadWords(text string, seconds float64) []word {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || seconds <= 0 {
+		return nil
+	}
+	weights := make([]float64, len(fields))
+	total := 0.0
+	for i, f := range fields {
+		w := float64(len([]rune(f))) + 1
+		if strings.ContainsAny(f[len(f)-1:], ",;:") {
+			w += 3
+		} else if strings.ContainsAny(f[len(f)-1:], ".!?") {
+			w += 5
+		}
+		weights[i] = w
+		total += w
+	}
+	// Kokoro leaves a little silence at each end.
+	lead, tail := 0.05*seconds, 0.04*seconds
+	span := seconds - lead - tail
+	out := make([]word, len(fields))
+	at := lead
+	for i, f := range fields {
+		d := span * weights[i] / total
+		out[i] = word{W: f, Start: round2(at), End: round2(at + d*0.85)}
+		at += d
+	}
+	return out
+}
+
+func round2(x float64) float64 { return float64(int(x*100+0.5)) / 100 }
 
 func strOf(v any) string { x, _ := v.(string); return x }
 

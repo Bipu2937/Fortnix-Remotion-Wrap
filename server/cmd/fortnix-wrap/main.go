@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/guide"
 	"log"
 	"net"
 	"net/http"
@@ -74,6 +75,11 @@ func firstExisting(def string, paths ...string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "keys-md" {
+		// Writes docs/keys.md from the key guide.
+		os.Stdout.WriteString(guide.Markdown())
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "plan-media" {
 		if err := planMedia(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -93,6 +99,7 @@ func main() {
 	cfg := pipeline.Config{
 		FnxBin:      env("FNX_BIN", firstExisting(fnxDefault, "cli/target/release/fnx", "../cli/target/release/fnx", "cli/target/debug/fnx", "../cli/target/debug/fnx")),
 		RendererDir: env("FNX_RENDERER", firstExisting("renderer", "renderer", "../renderer")),
+		VoiceDir:    env("FNX_VOICE", firstExisting("voice", "voice", "../voice")),
 		NodeBin:     env("NODE_BIN", "node"),
 		Browser:     os.Getenv("REMOTION_BROWSER_EXECUTABLE"),
 		EnvAPIKey:   os.Getenv("ANTHROPIC_API_KEY"),
@@ -103,6 +110,9 @@ func main() {
 	// Paths cross into child processes with their own working folders, so make them absolute.
 	if abs, err := filepath.Abs(cfg.RendererDir); err == nil {
 		cfg.RendererDir = abs
+	}
+	if abs, err := filepath.Abs(cfg.VoiceDir); err == nil {
+		cfg.VoiceDir = abs
 	}
 	if strings.ContainsRune(cfg.FnxBin, filepath.Separator) {
 		if abs, err := filepath.Abs(cfg.FnxBin); err == nil {

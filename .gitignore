@@ -39,3 +39,7 @@ Thumbs.db
 # Written by termux/setup.sh on the phone
 termux/.local-env
 termux/.node
+
+# Kokoro voice: packages and the downloaded model
+voice/node_modules/
+voice/.models/

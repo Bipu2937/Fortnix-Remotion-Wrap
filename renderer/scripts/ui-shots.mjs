@@ -43,6 +43,8 @@ if (args.seed) {
   }
   await api("POST", `/projects/${p.id}/assets`, fd);
   const v = await api("POST", `/projects/${p.id}/videos`, { kind: "auto" });
+  await api("POST", "/automations", { name: "Monday promo", projectId: p.id, trigger: { type: "weekly", weekday: 1, at: "09:00" }, kind: "promo", autoRender: true });
+  await api("POST", "/automations", { projectId: p.id, trigger: { type: "manual" }, kind: "auto" });
   for (let i = 0; i < 60; i++) {
     const cur = await api("GET", `/videos/${v.id}`);
     if (cur.status !== "planning") break;
@@ -57,7 +59,7 @@ if (projects.length) {
   const p = await (await fetch(base + "/api/projects/" + projects[0].id)).json();
   if (p.videos?.length) routes.push(["video", "#/v/" + p.videos[0].id]);
 }
-routes.push(["settings", "#/settings"], ["integrations", "#/integrations"]);
+routes.push(["settings", "#/settings"], ["integrations", "#/integrations"], ["automations", "#/automations"], ["keys", "#/keys/kokoro"]);
 
 const browser = await openBrowser("chrome", { logLevel: "error", browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE ?? null });
 const page = await browser.newPage({ context: () => null, logLevel: "error", indent: false, pageIndex: 0, onBrowserLog: null, onLog: () => {} });

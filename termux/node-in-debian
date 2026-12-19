@@ -3,8 +3,9 @@
 # in the same folder, with Termux's home folder at the same path. The server and fnx use it through NODE_BIN.
 set -euo pipefail
 DISTRO="${FNX_DISTRO:-debian}"
-pass=()
-for v in REMOTION_BROWSER_EXECUTABLE FNX_RENDER_CONCURRENCY; do
+# FNX_TERMUX tells the renderer it is on a phone, so it uses its low-memory mode.
+pass=(FNX_TERMUX=1)
+for v in REMOTION_BROWSER_EXECUTABLE FNX_RENDER_CONCURRENCY FNX_LOW_MEMORY FNX_KOKORO_MODELS; do
   if [ -n "${!v:-}" ]; then pass+=("$v=${!v}"); fi
 done
 exec proot-distro login "$DISTRO" --bind "$HOME:$HOME" -- \

@@ -1,6 +1,6 @@
 # Fortnix Remotion Wrap. `make setup` once, then `make run`.
 
-.PHONY: setup renderer cli server browser run test check sample samples ui-shots previews clean
+.PHONY: setup renderer cli server browser run test check sample samples ui-shots previews voice clean
 
 setup: renderer cli server
 
@@ -16,6 +16,11 @@ server:
 # Downloads Chrome Headless Shell for Remotion (needs remotion.media to be reachable).
 browser:
 	cd renderer && npx remotion browser ensure
+
+# Kokoro, the free voice-over that runs on this machine. Its model (about 90 MB) downloads on
+# first use.
+voice:
+	cd voice && npm ci
 
 run: setup
 	./server/fortnix-wrap

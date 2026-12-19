@@ -1,0 +1,10 @@
+{
+  "name": "fortnix-wrap-voice",
+  "private": true,
+  "description": "Kokoro text to speech for voice-overs, run on this machine with no API key.",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "kokoro-js": "1.2.1"
+  }
+}

@@ -37,6 +37,15 @@ jobs:
           PATH=/tmp/fake:$PATH NODE_BIN=$PWD/termux/node-in-debian FNX_RENDER_CONCURRENCY=2 \
             ./cli/target/release/fnx render-local --plan examples/rosterly/plan.logo.json \
             --corpus examples/rosterly/website.md --out out/termux-logo.mp4
+      - name: Kokoro voice on this machine (downloads the model, speaks a line, checks the WAV)
+        run: |
+          make voice
+          line=$(./cli/target/release/fnx speak --voice-dir voice --text "Rosterly makes rosters in minutes." --out out/kokoro.wav)
+          echo "$line"
+          secs=$(echo "$line" | sed -E 's/.*\(([0-9.]+) s\).*/\1/')
+          awk -v s="$secs" 'BEGIN { if (s + 0 < 1) { print "too short"; exit 1 } }'
+          test -s out/kokoro.wav
+          ./cli/target/release/fnx voices
       - name: Web app screenshots at phone and desktop sizes (fails if anything is wider than the window)
         run: make ui-shots UI_SHOTS_ARGS=--log
       - uses: actions/upload-artifact@v4
@@ -49,3 +58,4 @@ jobs:
             out/storyboard/*
             out/plan.auto.json
             out/ui/*.jpg
+            out/kokoro.wav

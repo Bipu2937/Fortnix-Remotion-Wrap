@@ -14,6 +14,7 @@ git clone https://github.com/Bipu2937/Fortnix-Remotion-Wrap
 cd Fortnix-Remotion-Wrap
 bash termux/setup.sh            # without rendering
 bash termux/setup.sh --render   # with rendering (about 1 to 2 GB more)
+bash termux/setup.sh --voice    # rendering plus Kokoro, the free voice-over (about 300 MB more)
 ```
 
 Keep the repo in Termux's home folder, not on shared storage, so Debian can see it.

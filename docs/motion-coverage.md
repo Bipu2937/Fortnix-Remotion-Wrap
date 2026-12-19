@@ -28,7 +28,7 @@ built and why.
 | Logo animation, lower thirds | `logo` and `lowerthird` kinds. |
 | Audio-reactive visuals | `audiogram` kind with live bars from the audio. |
 | Beat sync | `style.beatSync`: scene cuts snap to detected beats of `audio.music`. |
-| Voice-over and word-level captions | ElevenLabs with timestamps (your key), `style.captions`. |
+| Voice-over and word-level captions | Kokoro on your device (free, no key) or ElevenLabs with timestamps (your key), `style.captions`. |
 | Lottie and dotLottie | `lottie` layout; `.lottie` uploads unpacked to JSON. |
 | Safe zones per platform, 16:9, 9:16, 1:1, 4:5 | `SafeArea` and the four formats. |
 | Right-to-left languages | Detected per line; laid out right to left with word-level motion. |
@@ -48,7 +48,6 @@ built and why.
 | Bar-race charts and other long data stories | Possible later; needs a timeline data format beyond a few values. |
 | Analysing any video to copy its style | Would mean downloading and studying other people's videos; not something to automate. |
 | 60 fps output | Every template is timed at 30 fps; changing it means retiming all motion. |
-| Free local text-to-speech | No good open model ships in this stack yet; upload a voice file or use ElevenLabs. |
 
 What has only been checked in CI and not against real services: ElevenLabs voice-over, the Claude vision check,
 and posting to each social network all need the owner's own keys and accounts.

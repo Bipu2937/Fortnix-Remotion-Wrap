@@ -177,6 +177,7 @@ type VoiceOver struct {
 	Status string    `json:"status"` // generating, ready, failed
 	Error  string    `json:"error,omitempty"`
 	Voice  string    `json:"voice,omitempty"`
+	Engine string    `json:"engine,omitempty"` // kokoro or elevenlabs
 	Scenes int       `json:"scenes"`
 	At     time.Time `json:"at"`
 }
@@ -249,6 +250,11 @@ type Settings struct {
 	ElevenLabsAPIKey string `json:"elevenLabsApiKey,omitempty"`
 	VoiceID          string `json:"voiceId,omitempty"`
 	TTSModel         string `json:"ttsModel,omitempty"`
+	// VoiceEngine picks who speaks: "kokoro" (on this machine, free), "elevenlabs" (your key),
+	// or empty for ElevenLabs when a key is set and Kokoro otherwise.
+	VoiceEngine string  `json:"voiceEngine,omitempty"`
+	KokoroVoice string  `json:"kokoroVoice,omitempty"`
+	KokoroSpeed float64 `json:"kokoroSpeed,omitempty"`
 }
 
 type Store struct {
@@ -258,6 +264,7 @@ type Store struct {
 	videos   map[string]*Video
 	settings Settings
 	integ    *integrationsStore
+	autoMu   sync.Mutex
 }
 
 func NewID(prefix string) string {

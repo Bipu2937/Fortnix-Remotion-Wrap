@@ -216,11 +216,40 @@ frame like a finishing supervisor: text outside the safe area or cut off, overla
 frames, scenes that look the same. **Fix these problems** (`fnx fix VIDEO`) plans the video again with that feedback,
 keeping the same facts, and the new plan goes through both claim checks again.
 
-**Add voice-over** (`fnx voiceover VIDEO`) speaks each scene's `voiceover` line with your ElevenLabs voice and saves
-the word timings. Scenes then last as long as their narration, and `captions` shows the words as they are spoken.
+**Add voice-over** (`fnx voiceover VIDEO`) speaks each scene's `voiceover` line and saves the word timings. Two voices:
+
+- **Kokoro**, free, on your own device, no account: `make voice` (in Termux: `bash termux/setup.sh --voice`). The
+  Kokoro-82M model (about 90 MB) downloads on first use, then it works offline. Twelve English voices
+  (`fnx voices`); try one with `fnx speak --text "Hello" --out hello.wav`. Word timings are estimated.
+- **ElevenLabs**, with your own key: many languages and exact word timings.
+
+Settings > Voice-over picks one (Automatic uses ElevenLabs when a key is saved, otherwise Kokoro). Scenes then last as long as their narration, and `captions` shows the words as they are spoken.
 Narration is only used when its words are exactly the line that passed the guardrail.
 
 Which ideas from motion-design practice are built in, and which are not: [docs/motion-coverage.md](docs/motion-coverage.md).
+
+## Automations on your device
+
+The **Automations** screen (or `fnx auto`) makes videos about a product on its own, on the machine the server runs
+on: every day or week at a time, every few hours, or whenever new files land in a folder (new screenshots, clips,
+audio and text are added to the product first). Each one can stop at "ready to approve", or approve and render
+on its own when the claim checks pass, and then post to the accounts you pick.
+
+```sh
+fnx auto add --project prj_... --weekly "mon 09:00" --kind promo --preset neon --render
+fnx auto add --project prj_... --folder ~/storage/pictures/Fortnix --render
+fnx auto list            # next run and last result
+fnx auto run auto_...    # make one now
+fnx auto pause auto_...  # resume / rm too
+```
+
+## Keys and where to get them
+
+Nothing is needed to start: the offline engine plans videos with no key. For the rest (Anthropic, Claude Code,
+Kokoro, ElevenLabs, the admin token, a public address, Meta, Google, TikTok, API keys, GitHub) the step-by-step
+guide is in the app under **Settings > Where to get each key**, in [docs/keys.md](docs/keys.md), and in the
+terminal: `fnx keys` lists them and `fnx keys meta` prints one. Set them from the terminal with
+`fnx settings ...` and `fnx apps ...`.
 
 ## Automation, webhooks and publishing
 
@@ -278,9 +307,10 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 
 ## Not built yet
 
-- Scheduling posts for a later time (use your automation tool's scheduler with the API for now).
+- Scheduling one particular post for a later time (Automations make and post new videos on a schedule; for a
+  set time per post use your automation tool's scheduler with the API).
 - Direct LinkedIn, X, Threads and Pinterest posting (use a webhook account to Zapier, Make, n8n or Buffer).
-- Local text-to-speech without a paid service (voice-over uses your ElevenLabs account, or upload a voice file).
+- Kokoro voices in languages other than English.
 - The other items in [docs/motion-coverage.md](docs/motion-coverage.md), "Not built".
 - Automatic screenshots of a live site with a headless browser. Upload screenshots for now.
 - More than one user or workspace on one server.

@@ -34,6 +34,7 @@ import (
 type Config struct {
 	FnxBin      string // path to the Rust `fnx` binary
 	RendererDir string // path to renderer/
+	VoiceDir    string // path to voice/ (Kokoro text to speech)
 	NodeBin     string
 	Browser     string // optional Chrome Headless Shell path
 	// Env fallbacks for settings.
@@ -107,6 +108,7 @@ func (r *Runner) PublicVideoURL(id string) string {
 // Start launches the workers: two planners, one renderer (renders are heavy).
 func (r *Runner) Start(ctx context.Context) {
 	r.base = ctx
+	r.StartAutomations(ctx)
 	for i := 0; i < 2; i++ {
 		go func() {
 			for {

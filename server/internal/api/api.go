@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -131,6 +132,13 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/videos/{id}/caption", s.defaultCaption)
 
 	api.HandleFunc("GET /api/options", s.options)
+	api.HandleFunc("GET /api/automations", s.listAutomations)
+	api.HandleFunc("POST /api/automations", s.createAutomation)
+	api.HandleFunc("GET /api/automations/{id}", s.getAutomation)
+	api.HandleFunc("PATCH /api/automations/{id}", s.patchAutomation)
+	api.HandleFunc("DELETE /api/automations/{id}", s.deleteAutomation)
+	api.HandleFunc("POST /api/automations/{id}/run", s.runAutomation)
+	api.HandleFunc("GET /api/guide/keys", s.keyGuide)
 	api.HandleFunc("GET /api/integrations", s.getIntegrations)
 	api.HandleFunc("PUT /api/integrations/apps", s.putApps)
 	api.HandleFunc("POST /api/integrations/github-secret", s.rotateGitHubSecret)
@@ -236,6 +244,12 @@ type settingsView struct {
 	APIKeySet    bool   `json:"apiKeySet"`
 	APIKeySource string `json:"apiKeySource"` // settings, env, none
 	APIKeyHint   string `json:"apiKeyHint"`
+	// Voice-overs: the engine chosen ("" means automatic), the one that will speak, and Kokoro's state.
+	VoiceEngine     string  `json:"voiceEngine"`
+	VoiceEngineUsed string  `json:"voiceEngineInUse"`
+	KokoroReady     bool    `json:"kokoroReady"`
+	KokoroVoice     string  `json:"kokoroVoice"`
+	KokoroSpeed     float64 `json:"kokoroSpeed"`
 }
 
 func (s *Server) view() settingsView {
@@ -253,25 +267,31 @@ func (s *Server) view() settingsView {
 	}
 	return settingsView{Backend: merged.Backend, Model: merged.Model, ClaudePath: merged.ClaudePath, Autopilot: merged.Autopilot,
 		Disclosure: merged.Disclosure, PublicURL: merged.PublicURL, TokenSet: s.token != "", VoiceID: merged.VoiceID, TTSModel: merged.TTSModel,
-		VoiceKeySet: merged.ElevenLabsAPIKey != "", APIKeySet: merged.AnthropicAPIKey != "", APIKeySource: src, APIKeyHint: hint}
+		VoiceKeySet: merged.ElevenLabsAPIKey != "", APIKeySet: merged.AnthropicAPIKey != "", APIKeySource: src, APIKeyHint: hint,
+		VoiceEngine: merged.VoiceEngine, VoiceEngineUsed: s.run.VoiceEngine(), KokoroReady: s.run.KokoroReady(), KokoroVoice: merged.KokoroVoice, KokoroSpeed: merged.KokoroSpeed}
 }
+
+var kokoroVoiceRe = regexp.MustCompile(`^[a-z]{2}_[a-z]{2,20}$`)
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.view()) }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Backend     *string `json:"backend"`
-		Model       *string `json:"model"`
-		ClaudePath  *string `json:"claudePath"`
-		Autopilot   *bool   `json:"autopilot"`
-		Disclosure  *string `json:"disclosure"`
-		PublicURL   *string `json:"publicUrl"`
-		VoiceKey    *string `json:"elevenLabsApiKey"`
-		ClearVoice  bool    `json:"clearElevenLabsApiKey"`
-		VoiceID     *string `json:"voiceId"`
-		TTSModel    *string `json:"ttsModel"`
-		APIKey      *string `json:"apiKey"` // "" clears it
-		ClearAPIKey bool    `json:"clearApiKey"`
+		Backend     *string  `json:"backend"`
+		Model       *string  `json:"model"`
+		ClaudePath  *string  `json:"claudePath"`
+		Autopilot   *bool    `json:"autopilot"`
+		Disclosure  *string  `json:"disclosure"`
+		PublicURL   *string  `json:"publicUrl"`
+		VoiceKey    *string  `json:"elevenLabsApiKey"`
+		ClearVoice  bool     `json:"clearElevenLabsApiKey"`
+		VoiceID     *string  `json:"voiceId"`
+		TTSModel    *string  `json:"ttsModel"`
+		VoiceEngine *string  `json:"voiceEngine"`
+		KokoroVoice *string  `json:"kokoroVoice"`
+		KokoroSpeed *float64 `json:"kokoroSpeed"`
+		APIKey      *string  `json:"apiKey"` // "" clears it
+		ClearAPIKey bool     `json:"clearApiKey"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, 400, err.Error())
@@ -310,6 +330,30 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.TTSModel != nil {
 		cur.TTSModel = strings.TrimSpace(*in.TTSModel)
+	}
+	if in.VoiceEngine != nil {
+		switch *in.VoiceEngine {
+		case "", "kokoro", "elevenlabs":
+			cur.VoiceEngine = *in.VoiceEngine
+		default:
+			fail(w, 400, "voiceEngine must be kokoro, elevenlabs or empty for automatic")
+			return
+		}
+	}
+	if in.KokoroVoice != nil {
+		v := strings.TrimSpace(*in.KokoroVoice)
+		if v != "" && !kokoroVoiceRe.MatchString(v) {
+			fail(w, 400, "Kokoro voice names look like af_heart or bm_george")
+			return
+		}
+		cur.KokoroVoice = v
+	}
+	if in.KokoroSpeed != nil {
+		if *in.KokoroSpeed != 0 && (*in.KokoroSpeed < 0.5 || *in.KokoroSpeed > 2) {
+			fail(w, 400, "Kokoro speed must be between 0.5 and 2")
+			return
+		}
+		cur.KokoroSpeed = *in.KokoroSpeed
 	}
 	if in.PublicURL != nil {
 		u := strings.TrimRight(strings.TrimSpace(*in.PublicURL), "/")

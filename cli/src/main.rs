@@ -143,8 +143,78 @@ enum Cmd {
     Storyboard { video: String },
     /// Plan the video again to fix the problems the visual check found.
     Fix { video: String },
-    /// Generate narration for scenes with voice-over text (needs an ElevenLabs key in Settings).
+    /// Generate narration for scenes with voice-over text, with Kokoro (free, on this machine)
+    /// or ElevenLabs (your key), as chosen in `fnx settings`.
     Voiceover { video: String },
+    /// Speak a line with Kokoro on this machine (no server, no key). Writes a WAV file.
+    Speak {
+        #[arg(long)]
+        text: String,
+        #[arg(long, short)]
+        out: PathBuf,
+        /// Kokoro voice, for example af_heart or bm_george (see `fnx voices`).
+        #[arg(long, default_value = "af_heart")]
+        voice: String,
+        /// 0.5 to 2.
+        #[arg(long, default_value_t = 1.0)]
+        speed: f64,
+        /// Path to the voice/ folder.
+        #[arg(long, env = "FNX_VOICE", default_value = "voice")]
+        voice_dir: PathBuf,
+    },
+    /// List Kokoro's voices.
+    Voices {
+        #[arg(long, env = "FNX_VOICE", default_value = "voice")]
+        voice_dir: PathBuf,
+    },
+    /// Step-by-step guide to every key: where to get it and where it goes. Give an id for one.
+    Keys { id: Option<String> },
+    /// Show settings, or change them with the flags.
+    Settings {
+        /// offline, anthropic or claude-cli.
+        #[arg(long)]
+        backend: Option<String>,
+        /// Anthropic API key (sk-ant-api...).
+        #[arg(long)]
+        api_key: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        /// kokoro, elevenlabs, or auto.
+        #[arg(long)]
+        voice_engine: Option<String>,
+        #[arg(long)]
+        kokoro_voice: Option<String>,
+        #[arg(long)]
+        kokoro_speed: Option<f64>,
+        #[arg(long)]
+        elevenlabs_key: Option<String>,
+        /// ElevenLabs voice ID.
+        #[arg(long)]
+        voice_id: Option<String>,
+        /// Public HTTPS address, for posting to social media.
+        #[arg(long)]
+        public_url: Option<String>,
+        #[arg(long)]
+        autopilot: Option<bool>,
+    },
+    /// Show or set your platform apps (Meta, Google, TikTok) used to connect accounts.
+    Apps {
+        #[arg(long)]
+        meta_id: Option<String>,
+        #[arg(long)]
+        meta_secret: Option<String>,
+        #[arg(long)]
+        google_id: Option<String>,
+        #[arg(long)]
+        google_secret: Option<String>,
+        #[arg(long)]
+        tiktok_key: Option<String>,
+        #[arg(long)]
+        tiktok_secret: Option<String>,
+    },
+    /// On-device automations: videos made on a schedule or when files land in a folder.
+    #[command(subcommand)]
+    Auto(AutoCmd),
     /// Download a rendered video.
     Download {
         video: String,
@@ -165,6 +235,123 @@ enum Cmd {
         #[arg(long, default_value = "")]
         caption: String,
     },
+}
+
+#[derive(Subcommand)]
+enum AutoCmd {
+    /// List automations with their next run and last result.
+    List,
+    /// Show one automation and its history.
+    Show { id: String },
+    /// Add an automation. Pick one trigger: --daily, --weekly, --every-hours, --folder or --manual.
+    Add {
+        /// Product id (see `fnx projects`).
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        name: Option<String>,
+        /// Every day at this time, for example 09:00.
+        #[arg(long)]
+        daily: Option<String>,
+        /// Every week, for example "mon 09:00".
+        #[arg(long)]
+        weekly: Option<String>,
+        /// Every N hours.
+        #[arg(long)]
+        every_hours: Option<u32>,
+        /// When new files land in this folder on the server's machine.
+        #[arg(long)]
+        folder: Option<String>,
+        /// Only when you run it.
+        #[arg(long)]
+        manual: bool,
+        /// Video type; auto lets the app choose.
+        #[arg(long, default_value = "auto")]
+        kind: String,
+        #[arg(long)]
+        format: Option<String>,
+        /// Style preset: fortnix, minimal, bold, neon, editorial, sunset.
+        #[arg(long)]
+        preset: Option<String>,
+        #[arg(long)]
+        brief: Option<String>,
+        /// Approve and render on its own when the claim checks pass.
+        #[arg(long)]
+        render: bool,
+        /// Post the rendered video to these account ids (needs --render).
+        #[arg(long = "publish")]
+        publish: Vec<String>,
+    },
+    /// Make a video now.
+    Run { id: String },
+    /// Stop it running on its own.
+    Pause { id: String },
+    /// Let it run on its own again.
+    Resume { id: String },
+    /// Delete it (its videos stay).
+    Rm { id: String },
+}
+
+const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+fn print_automation(a: &Value, history: bool) {
+    let on = a["enabled"].as_bool().unwrap_or(false);
+    println!(
+        "{}  {}  [{}]  {}  {}",
+        s(a, "id"),
+        s(a, "name"),
+        if on { "on" } else { "paused" },
+        s(a, "product"),
+        s(a, "kind")
+    );
+    if let Some(n) = a["nextRun"].as_str() {
+        println!("    next: {n}");
+    }
+    let runs = a["runs"].as_array().cloned().unwrap_or_default();
+    for r in runs.iter().take(if history { 30 } else { 1 }) {
+        println!(
+            "    {}  {}  {}{}",
+            s(r, "at"),
+            s(r, "reason"),
+            s(r, "videoId"),
+            if s(r, "error").is_empty() {
+                format!("  {}", s(r, "status"))
+            } else {
+                format!("  error: {}", s(r, "error"))
+            }
+        );
+    }
+}
+
+fn kokoro(voice_dir: &Path, args: &[&str]) -> Result<Vec<Value>> {
+    let script = voice_dir.join("kokoro.mjs");
+    if !script.exists() {
+        bail!(
+            "Kokoro not found at {} (set --voice-dir or FNX_VOICE); install it with make voice",
+            voice_dir.display()
+        );
+    }
+    let node = std::env::var("NODE_BIN").unwrap_or_else(|_| "node".into());
+    let out = Command::new(node)
+        .arg(&script)
+        .args(args)
+        .current_dir(voice_dir)
+        .output()
+        .context("could not start node")?;
+    let events: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    if let Some(e) = events.iter().find(|e| s(e, "event") == "error") {
+        bail!("{}", s(e, "message"));
+    }
+    if !out.status.success() {
+        bail!(
+            "Kokoro failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(events)
 }
 
 fn main() {
@@ -452,6 +639,371 @@ fn run(cli: Cli) -> Result<()> {
             &c.send("POST", &format!("/api/videos/{video}/fix"), &json!({}))?,
             cli.json,
         ),
+        Cmd::Speak {
+            text,
+            out,
+            voice,
+            speed,
+            voice_dir,
+        } => {
+            let out_abs = if out.is_absolute() {
+                out
+            } else {
+                std::env::current_dir()?.join(out)
+            };
+            let speed = format!("{speed}");
+            let ev = kokoro(
+                &voice_dir,
+                &[
+                    "--text",
+                    &text,
+                    "--out",
+                    &out_abs.to_string_lossy(),
+                    "--voice",
+                    &voice,
+                    "--speed",
+                    &speed,
+                ],
+            )?;
+            if let Some(d) = ev.iter().find(|e| s(e, "event") == "done") {
+                println!(
+                    "{}  ({:.1} s)",
+                    s(d, "file"),
+                    d["seconds"].as_f64().unwrap_or(0.0)
+                );
+            }
+        }
+        Cmd::Voices { voice_dir } => {
+            for v in kokoro(&voice_dir, &["--voices"])? {
+                println!("{:<12} {}", s(&v, "voice"), s(&v, "label"));
+            }
+        }
+        Cmd::Keys { id } => {
+            let v = c.get("/api/guide/keys")?;
+            if cli.json {
+                pretty(&v);
+            } else {
+                for e in v.as_array().into_iter().flatten() {
+                    let k = &e["key"];
+                    if let Some(want) = &id {
+                        if &s(k, "id") != want {
+                            continue;
+                        }
+                    }
+                    let done = e["done"].as_bool().unwrap_or(false);
+                    println!(
+                        "\n{} {}  ({})",
+                        if done { "[set]" } else { "[ ]  " },
+                        s(k, "title"),
+                        s(k, "id")
+                    );
+                    if id.is_none() {
+                        println!("      {}", s(k, "need"));
+                        continue;
+                    }
+                    println!(
+                        "  {}\n  Needed: {}\n  Cost: {}",
+                        s(k, "what"),
+                        s(k, "need"),
+                        s(k, "cost")
+                    );
+                    if !s(k, "where").is_empty() {
+                        println!("  Where: {}", s(k, "where"));
+                    }
+                    for (i, st) in k["steps"].as_array().into_iter().flatten().enumerate() {
+                        println!("  {}. {}", i + 1, st.as_str().unwrap_or(""));
+                    }
+                    println!("  Goes in: {}", s(k, "paste"));
+                    if !s(k, "env").is_empty() {
+                        println!("  Environment variable: {}", s(k, "env"));
+                    }
+                    if !s(k, "cli").is_empty() {
+                        println!("  CLI: {}", s(k, "cli"));
+                    }
+                    for n in k["notes"].as_array().into_iter().flatten() {
+                        println!("  Note: {}", n.as_str().unwrap_or(""));
+                    }
+                }
+                if id.is_none() {
+                    println!("\nFor the steps: fnx keys <id>   (also in docs/keys.md)");
+                }
+            }
+        }
+        Cmd::Settings {
+            backend,
+            api_key,
+            model,
+            voice_engine,
+            kokoro_voice,
+            kokoro_speed,
+            elevenlabs_key,
+            voice_id,
+            public_url,
+            autopilot,
+        } => {
+            let mut body = serde_json::Map::new();
+            let mut put = |k: &str, v: Value| {
+                body.insert(k.to_string(), v);
+            };
+            if let Some(x) = backend {
+                put("backend", json!(x));
+            }
+            if let Some(x) = api_key {
+                put("apiKey", json!(x));
+            }
+            if let Some(x) = model {
+                put("model", json!(x));
+            }
+            if let Some(x) = voice_engine {
+                put(
+                    "voiceEngine",
+                    json!(if x == "auto" { String::new() } else { x }),
+                );
+            }
+            if let Some(x) = kokoro_voice {
+                put("kokoroVoice", json!(x));
+            }
+            if let Some(x) = kokoro_speed {
+                put("kokoroSpeed", json!(x));
+            }
+            if let Some(x) = elevenlabs_key {
+                put("elevenLabsApiKey", json!(x));
+            }
+            if let Some(x) = voice_id {
+                put("voiceId", json!(x));
+            }
+            if let Some(x) = public_url {
+                put("publicUrl", json!(x));
+            }
+            if let Some(x) = autopilot {
+                put("autopilot", json!(x));
+            }
+            let v = if body.is_empty() {
+                c.get("/api/settings")?
+            } else {
+                c.send("PUT", "/api/settings", &Value::Object(body))?
+            };
+            if cli.json {
+                pretty(&v);
+            } else {
+                println!(
+                    "planner:      {}  (model {})",
+                    s(&v, "backend"),
+                    s(&v, "model")
+                );
+                println!(
+                    "api key:      {}",
+                    if v["apiKeySet"].as_bool().unwrap_or(false) {
+                        s(&v, "apiKeyHint")
+                    } else {
+                        "not set".into()
+                    }
+                );
+                let eng = s(&v, "voiceEngineInUse");
+                println!(
+                    "voice-over:   {}  (Kokoro {}, ElevenLabs key {})",
+                    if eng.is_empty() {
+                        "not set up".into()
+                    } else {
+                        eng
+                    },
+                    if v["kokoroReady"].as_bool().unwrap_or(false) {
+                        "installed"
+                    } else {
+                        "not installed"
+                    },
+                    if v["elevenLabsKeySet"].as_bool().unwrap_or(false) {
+                        "set"
+                    } else {
+                        "not set"
+                    }
+                );
+                println!("public url:   {}", s(&v, "publicUrl"));
+                println!(
+                    "autopilot:    {}",
+                    v["autopilot"].as_bool().unwrap_or(false)
+                );
+            }
+        }
+        Cmd::Apps {
+            meta_id,
+            meta_secret,
+            google_id,
+            google_secret,
+            tiktok_key,
+            tiktok_secret,
+        } => {
+            let cur = c.get("/api/integrations")?;
+            let apps = &cur["apps"];
+            let pick = |new: Option<String>, k: &str| new.unwrap_or_else(|| s(apps, k));
+            let changing = meta_id.is_some()
+                || meta_secret.is_some()
+                || google_id.is_some()
+                || google_secret.is_some()
+                || tiktok_key.is_some()
+                || tiktok_secret.is_some();
+            let v = if changing {
+                let body = json!({
+                    "metaAppId": pick(meta_id, "metaAppId"),
+                    "metaAppSecret": meta_secret.unwrap_or_default(),
+                    "googleClientId": pick(google_id, "googleClientId"),
+                    "googleClientSecret": google_secret.unwrap_or_default(),
+                    "tiktokClientKey": pick(tiktok_key, "tiktokClientKey"),
+                    "tiktokClientSecret": tiktok_secret.unwrap_or_default(),
+                });
+                c.send("PUT", "/api/integrations/apps", &body)?
+            } else {
+                cur.clone()
+            };
+            if cli.json {
+                pretty(&v["apps"]);
+            } else {
+                let a = &v["apps"];
+                let yes = |k: &str| {
+                    if a[k].as_bool().unwrap_or(false) {
+                        "secret set"
+                    } else {
+                        "no secret"
+                    }
+                };
+                println!(
+                    "meta:    {}  ({})",
+                    s(a, "metaAppId"),
+                    yes("metaAppSecretSet")
+                );
+                println!(
+                    "google:  {}  ({})",
+                    s(a, "googleClientId"),
+                    yes("googleClientSecretSet")
+                );
+                println!(
+                    "tiktok:  {}  ({})",
+                    s(a, "tiktokClientKey"),
+                    yes("tiktokClientSecretSet")
+                );
+            }
+        }
+        Cmd::Auto(cmd) => match cmd {
+            AutoCmd::List => {
+                let v = c.get("/api/automations")?;
+                if cli.json {
+                    pretty(&v);
+                } else {
+                    let list = v.as_array().cloned().unwrap_or_default();
+                    if list.is_empty() {
+                        println!("No automations yet. Add one: fnx auto add --project <id> --daily 09:00");
+                    }
+                    for a in &list {
+                        print_automation(a, false);
+                    }
+                }
+            }
+            AutoCmd::Show { id } => {
+                let v = c.get(&format!("/api/automations/{id}"))?;
+                if cli.json {
+                    pretty(&v);
+                } else {
+                    print_automation(&v, true);
+                }
+            }
+            AutoCmd::Add {
+                project,
+                name,
+                daily,
+                weekly,
+                every_hours,
+                folder,
+                manual,
+                kind,
+                format,
+                preset,
+                brief,
+                render,
+                publish,
+            } => {
+                let picked = [
+                    daily.is_some(),
+                    weekly.is_some(),
+                    every_hours.is_some(),
+                    folder.is_some(),
+                    manual,
+                ]
+                .iter()
+                .filter(|x| **x)
+                .count();
+                if picked != 1 {
+                    bail!("pick exactly one trigger: --daily, --weekly, --every-hours, --folder or --manual");
+                }
+                let trigger = if let Some(at) = daily {
+                    json!({"type": "daily", "at": at})
+                } else if let Some(w) = weekly {
+                    let mut parts = w.split_whitespace();
+                    let day = parts.next().unwrap_or("").to_lowercase();
+                    let at = parts.next().unwrap_or("09:00");
+                    let idx = WEEKDAYS
+                        .iter()
+                        .position(|d| day.starts_with(d))
+                        .context("weekly looks like \"mon 09:00\"")?;
+                    json!({"type": "weekly", "weekday": idx, "at": at})
+                } else if let Some(h) = every_hours {
+                    json!({"type": "hours", "hours": h})
+                } else if let Some(f) = folder {
+                    json!({"type": "folder", "folder": f})
+                } else {
+                    json!({"type": "manual"})
+                };
+                let mut body = json!({
+                    "projectId": project, "trigger": trigger, "kind": kind, "autoRender": render,
+                    "publish": publish.iter().map(|a| json!({"accountId": a})).collect::<Vec<_>>(),
+                });
+                if let Some(n) = name {
+                    body["name"] = json!(n);
+                }
+                if let Some(f) = format {
+                    body["format"] = json!(f);
+                }
+                if let Some(p) = preset {
+                    body["style"] = json!({"preset": p});
+                }
+                if let Some(b) = brief {
+                    body["brief"] = json!(b);
+                }
+                let v = c.send("POST", "/api/automations", &body)?;
+                if cli.json {
+                    pretty(&v);
+                } else {
+                    print_automation(&v, false);
+                }
+            }
+            AutoCmd::Run { id } => {
+                let v = c.send("POST", &format!("/api/automations/{id}/run"), &json!({}))?;
+                if cli.json {
+                    pretty(&v);
+                } else {
+                    print_automation(&v, false);
+                }
+            }
+            AutoCmd::Pause { id } => {
+                let v = c.send(
+                    "PATCH",
+                    &format!("/api/automations/{id}"),
+                    &json!({"enabled": false}),
+                )?;
+                print_automation(&v, false);
+            }
+            AutoCmd::Resume { id } => {
+                let v = c.send(
+                    "PATCH",
+                    &format!("/api/automations/{id}"),
+                    &json!({"enabled": true}),
+                )?;
+                print_automation(&v, false);
+            }
+            AutoCmd::Rm { id } => {
+                c.delete(&format!("/api/automations/{id}"))?;
+                println!("deleted {id}");
+            }
+        },
         Cmd::Voiceover { video } => show_video(
             &c.send(
                 "POST",
