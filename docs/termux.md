@@ -20,6 +20,7 @@ Keep the repo in Termux's home folder, not on shared storage, so Debian can see 
 
 The script runs `pkg upgrade` first, because Termux doesn't support partial upgrades. If you see
 `CANNOT LINK EXECUTABLE "cargo": library "libssl.so..." not found`, run `pkg upgrade -y` and start the script again.
+A warning that a `--bind` "overlaps with an existing one" is harmless.
 
 ## Start it
 
@@ -39,7 +40,8 @@ The terminal tool works the same as on a computer:
 
 ## How rendering works here
 
-`setup.sh --render` installs Node, fonts and Chromium in Debian, runs `npm ci` for the renderer there and downloads
+`setup.sh --render` installs Node, fonts and Chromium in Debian, installs the renderer's packages with Termux's own npm
+(asking for the Linux ARM builds, because npm inside proot fails on its file handling) and downloads
 Remotion's Chrome Headless Shell for ARM (falling back to Debian's Chromium). It then points `NODE_BIN` at
 `termux/node-in-debian`, which runs `node` inside Debian in the same folder. The server and `fnx render-local` both
 use `NODE_BIN`. Renders use two frames at a time (`FNX_RENDER_CONCURRENCY`); raise it on a phone with more memory.

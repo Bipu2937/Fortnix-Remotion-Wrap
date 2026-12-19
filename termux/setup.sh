@@ -65,7 +65,11 @@ if [ "$RENDER" = 1 ]; then
   '
 
   say "Installing the Remotion renderer"
-  proot-distro login "$DISTRO" --bind "$HOME:$HOME" -- bash -c 'cd "$1" && npm ci' _ "$REPO/renderer"
+  # npm inside proot trips over proot's file handling ("tarball seems to be corrupted",
+  # ENOENT on rename), so install with Termux's own npm and ask for the Linux ARM builds that
+  # Debian will run. esbuild's install script only checks its binary, so it is skipped here.
+  pkg install -y nodejs-lts
+  (cd "$REPO/renderer" && npm ci --os=linux --cpu=arm64 --ignore-scripts --no-audit --no-fund)
 
   ENVFILE="$REPO/termux/.local-env"
   : > "$ENVFILE"
