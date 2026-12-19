@@ -48,6 +48,16 @@ const STYLE_CHOICES = {
   camera: ["static", "drift", "push"],
   titleEffect: ["none", "gradient", "extrude", "glow", "outline"],
 };
+const TRANSITION_HINTS = {
+  none: "Straight cut", fade: "Cross-fade", slide: "Slides in from the side", wipe: "A hard edge sweeps across", flip: "Flips over like a card",
+  cube: "Turns like a cube", clock: "Sweeps round like a clock hand", iris: "Opens out of a circle", push: "The new scene pushes the old one out",
+  zoom: "Zooms through to the next scene", glitch: "A digital glitch cut",
+};
+const TEXT_HINTS = {
+  fade: "Fades in", rise: "Words rise into place", typewriter: "Typed letter by letter", blur: "Comes into focus", pop: "Words pop in",
+  cascade: "Letters fall into place", highlight: "A marker sweeps behind", wave: "Letters ripple in", bounce: "Words bounce in", glitch: "Flickers in",
+};
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const STYLE_LABELS = { transition: "Transition", text: "Text motion", background: "Background", card: "Cards", pace: "Pace", grade: "Colour grade", camera: "Camera drift", titleEffect: "Headline effect" };
 const LAYOUTS = ["auto", "headline", "feature", "screenshot", "stat", "chart", "quote", "steps", "lottie", "terminal", "code", "kinetic", "video", "audiogram", "logo", "lowerthird"];
 const CAMERAS = ["", "zoom", "pan", "tilt", "orbit", "parallax", "none"];
@@ -209,6 +219,8 @@ async function route() {
     else a.removeAttribute("aria-current");
   }
   window.scrollTo(0, 0);
+  const crumb = { "": "Products", integrations: "Integrations", settings: "Settings" }[section];
+  for (const el of document.querySelectorAll("[data-crumb]")) el.textContent = parts[0] === "p" || parts[0] === "v" ? "Products / " + (parts[0] === "p" ? "Product" : "Video") : crumb;
   try {
     if (parts[0] === "token") return viewToken();
     if (parts[0] === "settings") return await viewSettings();
@@ -249,6 +261,86 @@ function viewToken() {
         h("button", { onclick: () => { localStorage.removeItem("fnx.token"); toast("Token removed"); } }, "Forget token"))));
 }
 
+// ---------- motion previews ----------
+
+// Short looping clips of each video type and look, made by the build from the real templates
+// (renderer/scripts/previews.mjs). They play while on screen and pause when scrolled away.
+const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const previewWatcher = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const v = e.target;
+        if (e.isIntersecting && !reducedMotion) v.play().catch(() => {});
+        else v.pause();
+      }
+    }, { rootMargin: "80px" })
+  : null;
+
+function previewBox(file, placeholder, tag) {
+  const box = h("div", { class: "pv none" }, h("span", { class: "ph" }, placeholder), tag ? h("span", { class: "tag" }, tag) : null);
+  if (!file) return box;
+  const v = document.createElement("video");
+  v.muted = true;
+  v.loop = true;
+  v.playsInline = true;
+  v.setAttribute("playsinline", "");
+  v.setAttribute("aria-hidden", "true");
+  v.preload = "metadata";
+  v.addEventListener("loadeddata", () => box.classList.remove("none"));
+  v.addEventListener("error", () => box.classList.add("none"));
+  v.src = "/previews/" + file;
+  box.prepend(v);
+  if (previewWatcher) previewWatcher.observe(v);
+  else if (!reducedMotion) v.autoplay = true;
+  if (reducedMotion) {
+    box.addEventListener("mouseenter", () => v.play().catch(() => {}));
+    box.addEventListener("mouseleave", () => v.pause());
+  }
+  return box;
+}
+
+// A grid of cards to pick one option from, each with its preview. It behaves like a select:
+// read or set .value, and it fires "change". items: [{ value, label, hint, tag }].
+function cardPicker(prefix, items, value, opts = {}) {
+  const el = h("div", { class: "picker" + (opts.small ? " small" : ""), role: "radiogroup" });
+  let current = value ?? "";
+  const cards = items.map((it) => {
+    const card = h("button", { type: "button", class: "pcard", role: "radio", "aria-checked": "false", title: it.hint || it.label, onclick: () => set(it.value, true) },
+      previewBox(it.value ? `${prefix}-${it.value}.webm` : opts.defaultFile || null, it.label, it.tag),
+      h("div", { class: "tx" }, h("b", {}, it.label), it.hint ? h("span", {}, it.hint) : null));
+    card.dataset.value = it.value;
+    return card;
+  });
+  const set = (v, fire) => {
+    current = v ?? "";
+    // A choice behind "Show all" opens the whole list, so the chosen card is always in view.
+    if (cards.some((c) => c.hidden && c.dataset.value === current)) {
+      cards.forEach((c) => (c.hidden = false));
+      el.querySelector(":scope > .link")?.remove();
+    }
+    for (const c of cards) {
+      const on = c.dataset.value === current;
+      c.classList.toggle("on", on);
+      c.setAttribute("aria-checked", on ? "true" : "false");
+    }
+    if (fire) el.dispatchEvent(new Event("change"));
+  };
+  Object.defineProperty(el, "value", { get: () => current, set: (v) => set(v, false) });
+  const limit = opts.limit && cards.length > opts.limit + 1 ? opts.limit : 0;
+  if (limit) {
+    cards.forEach((c, i) => { if (i >= limit) c.hidden = true; });
+    const more = h("button", { type: "button", class: "link", style: "grid-column:1/-1;justify-self:start", onclick: () => {
+      cards.forEach((c) => (c.hidden = false));
+      more.remove();
+    } }, `Show all ${cards.length}`);
+    el.append(...cards, more);
+  } else el.append(...cards);
+  set(current, false);
+  return el;
+}
+
+const kindItems = (list) => list.map((k) => ({ value: k, label: KINDS[k].label, hint: KINDS[k].hint, tag: KINDS[k].ratio === "auto" ? "Auto" : KINDS[k].ratio }));
+
 // ---------- projects ----------
 
 // The kinds people pick most, first in the quick start.
@@ -265,8 +357,8 @@ async function viewProjects() {
     const n = files.files.length;
     fileNote.textContent = n ? `${n} file${n === 1 ? "" : "s"} ready to upload.` : "Screenshots, clips, your logo and music.";
   });
-  const kind = h("select", {}, QUICK_KINDS.map((k) => h("option", { value: k }, `${KINDS[k].label} (${KINDS[k].ratio})`)));
-  const hint = h("p", { class: "muted small", style: "margin:6px 0 0" }, KINDS.auto.hint);
+  const kind = cardPicker("kind", kindItems(QUICK_KINDS), "auto", { limit: 6 });
+  const hint = h("p", { class: "muted small", style: "margin:8px 0 0" }, KINDS.auto.hint);
   kind.addEventListener("change", () => (hint.textContent = KINDS[kind.value].hint));
 
   const quick = async (e) => {
@@ -319,9 +411,8 @@ async function viewProjects() {
       h("p", { class: "muted", style: "max-width:720px" },
         "Drop in your screenshots, clips, logo and music, or give it your website or some text. Claude plans the video, or the built-in engine does it with no AI. Every claim is checked against your material, and nothing renders until you approve."),
       h("form", { class: "quick", onsubmit: quick },
-        h("div", { class: "row" }, h("div", { style: "flex:1;min-width:220px" }, h("label", {}, "Product"), name),
-          h("div", { style: "flex:1;min-width:220px" }, h("label", {}, "Video type"), kind)),
-        hint,
+        h("label", {}, "Product"), name,
+        h("label", {}, "Video type"), kind, hint,
         h("label", {}, "Media"), files, fileNote,
         h("label", {}, "Website"), url,
         h("label", {}, "Text"), text,
@@ -506,14 +597,10 @@ async function viewProject(id) {
   // New video
   let kind = "auto";
   const kindHint = h("p", { class: "muted small", style: "margin:8px 0 0" }, KINDS[kind].hint);
-  const kindBtns = Object.entries(KINDS).map(([k, v]) => {
-    const el = h("button", { class: "kind" + (k === kind ? " on" : ""), type: "button", onclick: () => {
-      kind = k;
-      kindHint.textContent = v.hint;
-      kindBtns.forEach((x) => x.classList.remove("on"));
-      el.classList.add("on");
-    } }, h("b", {}, v.label), h("span", { class: "muted small" }, `${v.ratio} · ${v.hint}`));
-    return el;
+  const kindPick = cardPicker("kind", kindItems(Object.keys(KINDS)), kind);
+  kindPick.addEventListener("change", () => {
+    kind = kindPick.value;
+    kindHint.textContent = KINDS[kind].hint;
   });
   const brief = h("textarea", { style: "min-height:70px", placeholder: "Optional: what this video should focus on, for example the new rostering screen" });
   const look = styleControls(p.defaults?.style || {}, p.defaults?.format || "", true);
@@ -521,7 +608,7 @@ async function viewProject(id) {
   const newCard = h("div", { class: "card" },
     h("h2", {}, "Make a video"),
     h("p", { class: "muted small" }, "Pick a type, then Plan. You'll see the script before anything renders."),
-    h("div", { class: "kinds" }, kindBtns), kindHint,
+    kindPick, kindHint,
     h("label", {}, "Brief"), brief,
     h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, "Size, style and file type for this video"), look.el,
       h("label", {}, "File type"), output,
@@ -578,11 +665,17 @@ function styleControls(style, format, allowDefault) {
     el.value = value || "";
     return el;
   };
+  const deflt = allowDefault ? [{ value: "", label: "Default", hint: "Whatever the preset uses" }] : [];
   const f = {
     format: sel(Object.keys(FORMATS), format, FORMATS),
-    preset: sel(Object.keys(PRESETS), style.preset, PRESETS),
+    preset: cardPicker("preset", [...(allowDefault ? [{ value: "", label: "Default", hint: "Fortnix look" }] : []),
+      ...Object.entries(PRESETS).map(([k, v]) => ({ value: k, label: v.split(":")[0], hint: (v.split(":")[1] || "").trim() }))],
+      style.preset || (allowDefault ? "" : "fortnix"), { small: true, defaultFile: "preset-fortnix.webm" }),
   };
   for (const [k, list] of Object.entries(STYLE_CHOICES)) f[k] = sel(list, style[k]);
+  f.transition = cardPicker("transition", [...deflt, ...STYLE_CHOICES.transition.filter((t) => t !== "none").map((t) => ({ value: t, label: cap(t), hint: TRANSITION_HINTS[t] })),
+    { value: "none", label: "None", hint: TRANSITION_HINTS.none }], style.transition || "", { small: true, limit: 6 });
+  f.text = cardPicker("text", [...deflt, ...STYLE_CHOICES.text.map((t) => ({ value: t, label: cap(t), hint: TEXT_HINTS[t] }))], style.text || "", { small: true, limit: 6 });
   const bgImage = h("input", { value: style.backgroundImage || "", placeholder: "asset:background.jpg" });
   const font = h("input", { value: style.headingFont || "", placeholder: "Georgia, serif" });
   const checks = {};
@@ -621,8 +714,11 @@ function styleControls(style, format, allowDefault) {
   const el = h("div", {},
     h("div", { class: "spread" }, h("span", { class: "muted small" }, "Leave any choice on Default, or let the app choose."),
       h("button", { type: "button", onclick: randomise }, "Pick for me")),
-    h("div", { class: "row" }, field("Size", f.format), field("Style preset", f.preset)),
-    h("div", { class: "row" }, field("Transition", f.transition), field("Text motion", f.text), field("Background", f.background)),
+    field("Size", f.format),
+    h("label", {}, "Style preset"), f.preset,
+    h("label", {}, "Transition between scenes"), f.transition,
+    h("label", {}, "Text motion"), f.text,
+    h("div", { class: "row" }, field("Background", f.background)),
     h("div", { class: "row" }, field("Cards", f.card), field("Pace", f.pace), field("Headline font", font)),
     h("div", { class: "row" }, field("Colour grade", f.grade), field("Camera drift", f.camera), field("Headline effect", f.titleEffect)),
     h("div", { class: "row" }, field("Film grain (0 to 1)", grain), field("Vignette (0 to 1)", vignette)),

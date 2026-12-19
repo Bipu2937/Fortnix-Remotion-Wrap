@@ -190,7 +190,15 @@ func (s *Server) static() http.Handler {
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		if p != "" {
 			if _, err := fs.Stat(s.web, p); err == nil {
+				if strings.HasPrefix(p, "previews/") {
+					w.Header().Set("Cache-Control", "public, max-age=86400")
+				}
 				files.ServeHTTP(w, r)
+				return
+			}
+			// A missing preview clip is a 404, not the app page, so the picker shows its label instead.
+			if strings.HasPrefix(p, "previews/") {
+				http.NotFound(w, r)
 				return
 			}
 		}

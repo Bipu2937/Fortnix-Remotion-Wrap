@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="color-scheme" content="light dark" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#0f0f12" />
   <title>Fortnix Wrap</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/app.css" />
@@ -12,8 +13,8 @@
   <!-- The same links, as a sidebar on computers and as bottom tabs on phones. -->
   <aside class="sidebar">
     <a class="brand" href="#/">
-      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".1"/><path d="M9 8h4l10 16h-4zM19 8h4L13 24H9z" fill="currentColor"/></svg>
-      <span>Fortnix Wrap</span>
+      <span class="mark"><svg width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 7v18l16-9z" fill="currentColor"/></svg></span>
+      <span>Wrap <small>by Fortnix</small></span>
     </a>
     <a class="navlink" href="#/" data-nav="">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -28,16 +29,20 @@
       Settings
     </a>
     <div class="grow"></div>
-    <span class="pill" data-backend title="Who plans your videos"></span>
+    <p class="side-note">Self-hosted. Your files stay on this machine.</p>
   </aside>
 
   <div class="content">
     <header class="topbar">
-      <a class="brand" href="#/">
-        <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".1"/><path d="M9 8h4l10 16h-4zM19 8h4L13 24H9z" fill="currentColor"/></svg>
-        <span>Fortnix Wrap</span>
+      <a class="brand only-phone" href="#/">
+        <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".12"/><path d="M11 9.5v13l11-6.5z" fill="currentColor"/></svg>
+        <span>Wrap</span>
       </a>
-      <span class="pill" data-backend title="Who plans your videos"></span>
+      <span class="crumb only-desktop" data-crumb></span>
+      <div class="topbar-end">
+        <span class="pill only-desktop" data-backend title="Who plans your videos"></span>
+        <a class="fortnix" href="#/" title="Fortnix"><img src="/fortnix-logo.svg" alt="Fortnix" width="104" height="25" /></a>
+      </div>
     </header>
     <main id="app"><p class="muted">Loading...</p></main>
   </div>

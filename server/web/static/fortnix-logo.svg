@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 32" role="img" aria-label="Fortnix">
+  <!-- Fortnix mark: a geometric X in a teal-to-violet gradient, beside the wordmark.
+       Replace this file with the official logo file to use it exactly. -->
+  <defs>
+    <linearGradient id="fx" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14E0C8"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <polygon points="2,3 9,3 30,29 23,29" fill="url(#fx)"/>
+  <polygon points="23,3 30,3 9,29 2,29" fill="url(#fx)" opacity=".85"/>
+  <text x="38" y="23.5" fill="#ffffff" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="700" letter-spacing="-0.3">Fortnix</text>
+</svg>

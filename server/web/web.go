@@ -4,7 +4,11 @@ package web
 import (
 	"embed"
 	"io/fs"
+	"mime"
 )
+
+// Some systems (Termux among them) have no mime.types file listing WebM.
+func init() { _ = mime.AddExtensionType(".webm", "video/webm") }
 
 //go:embed static
 var files embed.FS
