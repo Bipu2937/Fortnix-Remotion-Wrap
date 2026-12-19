@@ -51,7 +51,10 @@ if [ "$RENDER" = 1 ]; then
   esac
   say "Installing Debian inside Termux for the renderer (about 1 to 2 GB with Chromium and fonts)"
   pkg install -y proot-distro
-  if [ ! -d "$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO" ]; then
+  # proot-distro keeps containers in different folders across versions, so ask it directly.
+  if proot-distro login "$DISTRO" -- true >/dev/null 2>&1; then
+    echo "Debian is already installed."
+  else
     proot-distro install "$DISTRO"
   fi
 
