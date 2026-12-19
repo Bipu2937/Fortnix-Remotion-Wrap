@@ -306,7 +306,7 @@ function cardPicker(prefix, items, value, opts = {}) {
   let current = value ?? "";
   const cards = items.map((it) => {
     const card = h("button", { type: "button", class: "pcard", role: "radio", "aria-checked": "false", title: it.hint || it.label, onclick: () => set(it.value, true) },
-      previewBox(it.value ? `${prefix}-${it.value}.webm` : opts.defaultFile || null, it.label, it.tag),
+      previewBox(it.noPreview ? null : it.value ? `${prefix}-${it.value}.webm` : opts.defaultFile || null, it.label, it.tag),
       h("div", { class: "tx" }, h("b", {}, it.label), it.hint ? h("span", {}, it.hint) : null));
     card.dataset.value = it.value;
     return card;
@@ -674,7 +674,7 @@ function styleControls(style, format, allowDefault) {
   };
   for (const [k, list] of Object.entries(STYLE_CHOICES)) f[k] = sel(list, style[k]);
   f.transition = cardPicker("transition", [...deflt, ...STYLE_CHOICES.transition.filter((t) => t !== "none").map((t) => ({ value: t, label: cap(t), hint: TRANSITION_HINTS[t] })),
-    { value: "none", label: "None", hint: TRANSITION_HINTS.none }], style.transition || "", { small: true, limit: 6 });
+    { value: "none", label: "None", hint: TRANSITION_HINTS.none, noPreview: true }], style.transition || "", { small: true, limit: 6 });
   f.text = cardPicker("text", [...deflt, ...STYLE_CHOICES.text.map((t) => ({ value: t, label: cap(t), hint: TEXT_HINTS[t] }))], style.text || "", { small: true, limit: 6 });
   const bgImage = h("input", { value: style.backgroundImage || "", placeholder: "asset:background.jpg" });
   const font = h("input", { value: style.headingFont || "", placeholder: "Georgia, serif" });
