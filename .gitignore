@@ -26,6 +26,8 @@ tmp/
 *.mp4
 *.mov
 *.wav
+# The example beat is synthesised in this repo and used by CI.
+!examples/rosterly/assets/beat.wav
 *.log
 
 # editor and OS

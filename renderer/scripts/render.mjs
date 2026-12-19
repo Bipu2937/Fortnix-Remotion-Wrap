@@ -120,13 +120,16 @@ const serveAssets = (dir, extraDir) =>
         base = extraBase;
         name = name.slice(3);
       }
+      // CORS on every answer, so a missing file reads as a 404 in the browser, not as a CORS error.
+      const cors = { "Access-Control-Allow-Origin": "*" };
       if (!base) {
-        res.writeHead(404).end();
+        res.writeHead(404, cors).end();
         return;
       }
       const file = resolve(base, name);
       if (!file.startsWith(base + "/") || !existsSync(file) || !statSync(file).isFile()) {
-        res.writeHead(404).end();
+        console.error(`asset not found: ${name}`);
+        res.writeHead(404, cors).end();
         return;
       }
       res.writeHead(200, {
