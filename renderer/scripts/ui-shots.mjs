@@ -100,7 +100,8 @@ for (const size of sizes) {
     if (!data) throw new Error("no screenshot data from Chrome");
     const file = `${size.name}-${name}.jpg`;
     writeFileSync(join(out, file), Buffer.from(data, "base64"));
-    if (args.log) console.log(`UISHOT-BEGIN ${file}\n${data}\nUISHOT-END ${file}`);
+    // Short lines, so the build log keeps every one of them.
+    if (args.log) console.log(`UISHOT-BEGIN ${file}\n${data.match(/.{1,4000}/g).join("\n")}\nUISHOT-END ${file}`);
   }
 }
 await browser.close({ silent: true });

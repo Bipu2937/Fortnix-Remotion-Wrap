@@ -242,8 +242,10 @@ button.busy::after, .btn.busy::after {
 .picker.small { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .pcard {
   display: flex; flex-direction: column; align-items: stretch; text-align: left; white-space: normal; min-height: 0; padding: 0;
-  border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); font-weight: 400; gap: 0;
+  justify-content: flex-start; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); font-weight: 400; gap: 0;
 }
+.pcard[hidden] { display: none; }
+.pcard .pv { flex: none; }
 .pcard:hover { background: var(--surface-3); }
 .pcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .pcard .pv { position: relative; aspect-ratio: 16 / 10; background: #08080a; display: grid; place-items: center; overflow: hidden; }

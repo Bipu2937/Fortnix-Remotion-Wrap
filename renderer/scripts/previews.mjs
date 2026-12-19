@@ -80,6 +80,8 @@ for (const transition of TRANSITIONS) {
 }
 for (const text of TEXT_MOTIONS) {
   const plan = base();
+  // One big headline, so the text motion is what you see.
+  plan.props.scenes = [{ layout: "headline", headline: "Rosters done in minutes" }];
   plan.props.style = { preset: "minimal", text, transition: "none", background: "mesh" };
   jobs.push({ name: `text-${text}`, plan, clip: "cut:0:2.6:0", assets: join(ex, "assets") });
 }
