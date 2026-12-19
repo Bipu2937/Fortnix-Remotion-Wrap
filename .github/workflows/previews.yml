@@ -1,0 +1,37 @@
+name: previews
+
+# Renders the short looping clips the web app shows on its pickers. Runs when the templates
+# change. The clips are printed in the log as base64 and uploaded as an artifact; copy them
+# into server/web/static/previews/ to ship them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "renderer/src/**"
+      - "renderer/scripts/previews.mjs"
+      - "renderer/scripts/render.mjs"
+      - "examples/rosterly/**"
+      - ".github/workflows/previews.yml"
+  workflow_dispatch:
+
+jobs:
+  previews:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: renderer/package-lock.json
+      - name: Renderer
+        run: cd renderer && npm ci && npx remotion browser ensure
+      - name: Render previews
+        run: make previews PREVIEWS_ARGS="--log --concurrency 4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previews
+          path: out/previews/*.webm

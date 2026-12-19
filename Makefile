@@ -1,6 +1,6 @@
 # Fortnix Remotion Wrap. `make setup` once, then `make run`.
 
-.PHONY: setup renderer cli server browser run test check sample samples ui-shots clean
+.PHONY: setup renderer cli server browser run test check sample samples ui-shots previews clean
 
 setup: renderer cli server
 
@@ -59,6 +59,13 @@ samples: renderer cli
 	./cli/target/release/fnx guard --plan out/plan.auto.json --corpus out/auto-corpus.md
 	node renderer/scripts/render.mjs --plan out/plan.auto.json --assets $(EX)/media --stills out/stills --scale 0.5
 	./cli/target/release/fnx render-local --plan out/plan.auto.json --corpus out/auto-corpus.md --assets $(EX)/media --out out/rosterly-auto.mp4
+
+# Short looping clips for the app's pickers (one per type, style, transition and text motion).
+# Copy out/previews/*.webm into server/web/static/previews/ to ship them with the app.
+previews: renderer
+	cd server && go build -o fortnix-wrap ./cmd/fortnix-wrap
+	./server/fortnix-wrap plan-media --dir $(EX)/media --name Rosterly --out out/plan.auto.json --corpus out/auto-corpus.md
+	cd renderer && node scripts/previews.mjs --out ../out/previews $(PREVIEWS_ARGS)
 
 # Screenshots of every screen at phone and desktop sizes, with a check that nothing is wider
 # than the window. Pictures go to out/ui/.

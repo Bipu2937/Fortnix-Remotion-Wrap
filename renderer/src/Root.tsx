@@ -25,7 +25,16 @@ const meta =
     }
     const f = FORMATS[resolveFormat(p)];
     const tl = buildTimeline(p);
-    return { durationInFrames: tl.total, width: f.width, height: f.height, props: { ...p, storyboard: tl.storyboard } };
+    // Frames where each cut starts, so short previews can show a transition.
+    const cuts: number[] = [];
+    let at = 0;
+    tl.segments.forEach((g, i) => {
+      if (i < tl.segments.length - 1) {
+        at += g.length - tl.transitionFrames;
+        cuts.push(at);
+      }
+    });
+    return { durationInFrames: tl.total, width: f.width, height: f.height, props: { ...p, storyboard: tl.storyboard, cuts } };
   };
 
 // The composition ids are the "kind" values in a plan. Every kind uses the same

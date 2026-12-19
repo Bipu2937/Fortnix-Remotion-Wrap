@@ -60,8 +60,9 @@ fi
 
 export FNX_BIN="$REPO/cli/target/release/fnx"
 export FNX_RENDERER="$REPO/renderer"
-# Phones have little memory: render two frames at a time unless you say otherwise.
-export FNX_RENDER_CONCURRENCY="${FNX_RENDER_CONCURRENCY:-2}"
+# Phones have little memory: render one frame at a time with small caches unless you say otherwise.
+export FNX_RENDER_CONCURRENCY="${FNX_RENDER_CONCURRENCY:-1}"
+export FNX_LOW_MEMORY="${FNX_LOW_MEMORY:-1}"
 if [ -f termux/.local-env ]; then
   # Written by setup.sh --render: NODE_BIN and, if needed, the browser.
   . termux/.local-env

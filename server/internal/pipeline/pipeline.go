@@ -599,6 +599,8 @@ func (r *Runner) runRender(ctx context.Context, id string) {
 			_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.HasThumb = true; return nil })
 		case "progress":
 			_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.Progress = ev.Progress; return nil })
+		case "note":
+			r.st.LogVideo(id, "%s", ev.Message)
 		case "error":
 			failMsg = ev.Message
 		case "done":

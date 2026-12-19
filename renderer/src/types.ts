@@ -157,6 +157,8 @@ export type VideoProps = {
   musicSeconds?: number;
   /** Set while rendering: middle frame of each part, for storyboards. */
   storyboard?: { frame: number; label: string }[];
+  /** Set while rendering: frame where each cut to the next part starts. */
+  cuts?: number[];
 };
 
 export const FPS = 30;
