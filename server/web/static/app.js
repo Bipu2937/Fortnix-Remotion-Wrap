@@ -56,6 +56,49 @@ const BUSY = new Set(["planning", "queued", "rendering"]);
 
 // ---------- tiny helpers ----------
 
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const between = (lo, hi) => lo + Math.random() * (hi - lo);
+
+function hslHex(hue, sat, light) {
+  const s = sat / 100, l = light / 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => {
+    const k = (n + hue / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(255 * c).toString(16).padStart(2, "0");
+  };
+  return "#" + f(0) + f(8) + f(4);
+}
+
+function luminance(hex) {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+
+function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
+// A random brand palette that still reads well: text at least 7:1 on the background,
+// both brand colours at least 3:1, mostly dark themes like the Fortnix look.
+function randomPalette() {
+  for (let tries = 0; tries < 50; tries++) {
+    const hue = Math.floor(Math.random() * 360);
+    const accentHue = (hue + pick([30, 150, 180, 210, 300, 330])) % 360;
+    const dark = Math.random() < 0.7;
+    const bgHue = pick([hue, accentHue, 225]);
+    const p = dark
+      ? { primary: hslHex(hue, between(70, 95), between(52, 62)), accent: hslHex(accentHue, between(65, 90), between(55, 66)),
+          background: hslHex(bgHue, between(25, 50), between(5, 10)), text: hslHex(bgHue, between(20, 40), between(95, 98)) }
+      : { primary: hslHex(hue, between(70, 90), between(36, 44)), accent: hslHex(accentHue, between(60, 85), between(38, 46)),
+          background: hslHex(bgHue, between(20, 40), between(95, 98)), text: hslHex(bgHue, between(30, 50), between(8, 13)) };
+    if (contrast(p.text, p.background) >= 7 && contrast(p.primary, p.background) >= 3 && contrast(p.accent, p.background) >= 3) return p;
+  }
+  return { primary: "#14e0c8", accent: "#8b5cf6", background: "#0a0f24", text: "#f5f7ff" };
+}
+
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -345,6 +388,11 @@ async function viewProject(id) {
     h("div", { class: "row", style: "margin-top:12px" },
       ...["primary", "accent", "background", "text"].map((k) =>
         h("div", {}, h("label", { style: "margin-top:0" }, k), f[k]))),
+    h("button", { class: "link", style: "color:var(--teal);margin-top:8px", type: "button", onclick: () => {
+      const pal = randomPalette();
+      for (const k of ["primary", "accent", "background", "text"]) f[k].value = pal[k];
+      toast("New colours picked. Save brand to keep them.");
+    } }, "Pick colours for me"),
     h("label", {}, "Logo"), f.logo,
     h("div", { style: "margin-top:14px" }, h("button", { onclick: async () => {
       try {
@@ -466,7 +514,28 @@ function styleControls(style, format, allowDefault) {
   const grain = slider(style.grain);
   const vignette = slider(style.vignette);
   const field = (label, el) => h("div", { style: "flex:1;min-width:140px" }, h("label", {}, label), el);
+  // "Pick for me": a new random look on every tap. Size, captions, beat sync, progress bar and
+  // watermark stay as they are, because those depend on where the video goes, not on taste.
+  const randomise = () => {
+    f.preset.value = pick(Object.keys(PRESETS));
+    f.transition.value = pick(STYLE_CHOICES.transition.filter((t) => t !== "none"));
+    f.text.value = pick(STYLE_CHOICES.text);
+    f.background.value = pick(STYLE_CHOICES.background.filter((b) => b !== "transparent" && (b !== "image" || bgImage.value.trim())));
+    f.card.value = pick(STYLE_CHOICES.card);
+    f.grade.value = pick(STYLE_CHOICES.grade);
+    f.camera.value = pick(STYLE_CHOICES.camera);
+    f.titleEffect.value = pick(STYLE_CHOICES.titleEffect);
+    f.pace.value = allowDefault && Math.random() < 0.5 ? "" : pick(STYLE_CHOICES.pace);
+    font.value = pick(["", "", "Georgia, serif", "Trebuchet MS, sans-serif", "Verdana, sans-serif", "Courier New, monospace", "Impact, sans-serif"]);
+    grain.value = between(0.02, 0.14).toFixed(2);
+    vignette.value = between(0.15, 0.5).toFixed(2);
+    checks.uppercase.checked = Math.random() < 0.3;
+    checks.lightLeaks.checked = Math.random() < 0.35;
+    toast(`Picked: ${f.preset.value}, ${f.transition.value}, ${f.text.value} text, ${f.background.value}`);
+  };
   const el = h("div", {},
+    h("div", { class: "spread" }, h("span", { class: "muted small" }, "Leave any choice on Default, or let the app choose."),
+      h("button", { type: "button", onclick: randomise }, "Pick for me")),
     h("div", { class: "row" }, field("Size", f.format), field("Style preset", f.preset)),
     h("div", { class: "row" }, field("Transition", f.transition), field("Text motion", f.text), field("Background", f.background)),
     h("div", { class: "row" }, field("Cards", f.card), field("Pace", f.pace), field("Headline font", font)),
