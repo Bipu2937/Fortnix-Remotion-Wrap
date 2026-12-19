@@ -1,6 +1,6 @@
 # Fortnix Remotion Wrap. `make setup` once, then `make run`.
 
-.PHONY: setup renderer cli server browser run test check sample samples clean
+.PHONY: setup renderer cli server browser run test check sample samples ui-shots clean
 
 setup: renderer cli server
 
@@ -59,6 +59,17 @@ samples: renderer cli
 	./cli/target/release/fnx guard --plan out/plan.auto.json --corpus out/auto-corpus.md
 	node renderer/scripts/render.mjs --plan out/plan.auto.json --assets $(EX)/media --stills out/stills --scale 0.5
 	./cli/target/release/fnx render-local --plan out/plan.auto.json --corpus out/auto-corpus.md --assets $(EX)/media --out out/rosterly-auto.mp4
+
+# Screenshots of every screen at phone and desktop sizes, with a check that nothing is wider
+# than the window. Pictures go to out/ui/.
+ui-shots: cli
+	cd server && go build -o fortnix-wrap ./cmd/fortnix-wrap
+	rm -rf out/ui-data && mkdir -p out/ui
+	FNX_ADDR=127.0.0.1:8790 FNX_BACKEND=offline FNX_DATA_DIR=$(CURDIR)/out/ui-data FNX_BIN=$(CURDIR)/cli/target/release/fnx \
+		FNX_RENDERER=$(CURDIR)/renderer ./server/fortnix-wrap > out/ui-server.log 2>&1 & echo $$! > out/ui-server.pid
+	sleep 2
+	cd renderer && node scripts/ui-shots.mjs --url http://127.0.0.1:8790 --out ../out/ui --seed ../examples/rosterly $(UI_SHOTS_ARGS); \
+		status=$$?; kill $$(cat ../out/ui-server.pid); exit $$status
 
 clean:
 	rm -rf cli/target renderer/.bundle server/fortnix-wrap out

@@ -202,6 +202,13 @@ function stopPolling() {
 async function route() {
   stopPolling();
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean);
+  // Mark the current section in the sidebar and the bottom tabs.
+  const section = parts[0] === "integrations" || parts[0] === "settings" ? parts[0] : "";
+  for (const a of document.querySelectorAll("[data-nav]")) {
+    if (a.dataset.nav === section) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
   try {
     if (parts[0] === "token") return viewToken();
     if (parts[0] === "settings") return await viewSettings();
@@ -222,7 +229,7 @@ async function refreshBackend() {
   try {
     const hl = await api("GET", "/health");
     const names = { offline: "Offline planner", anthropic: "Claude via API key", "claude-cli": "Claude Code on this machine" };
-    document.getElementById("backend").textContent = names[hl.backend] || hl.backend;
+    for (const el of document.querySelectorAll("[data-backend]")) el.textContent = names[hl.backend] || hl.backend;
   } catch {
     /* health is public; ignore */
   }

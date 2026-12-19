@@ -37,6 +37,8 @@ jobs:
           PATH=/tmp/fake:$PATH NODE_BIN=$PWD/termux/node-in-debian FNX_RENDER_CONCURRENCY=2 \
             ./cli/target/release/fnx render-local --plan examples/rosterly/plan.logo.json \
             --corpus examples/rosterly/website.md --out out/termux-logo.mp4
+      - name: Web app screenshots at phone and desktop sizes (fails if anything is wider than the window)
+        run: make ui-shots UI_SHOTS_ARGS=--log
       - uses: actions/upload-artifact@v4
         with:
           name: rosterly-samples
@@ -46,3 +48,4 @@ jobs:
             out/stills/*.jpg
             out/storyboard/*
             out/plan.auto.json
+            out/ui/*.jpg

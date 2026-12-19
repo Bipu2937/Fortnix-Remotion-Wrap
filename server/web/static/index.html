@@ -2,28 +2,61 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Fortnix Remotion Wrap</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Fortnix Wrap</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
-  <header class="top">
+  <!-- The same links, as a sidebar on computers and as bottom tabs on phones. -->
+  <aside class="sidebar">
     <a class="brand" href="#/">
-      <svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true">
-        <defs><linearGradient id="hx" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14E0C8"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs>
-        <polygon points="8,8 30,8 92,92 70,92" fill="url(#hx)"/><polygon points="70,8 92,8 30,92 8,92" fill="url(#hx)" opacity=".85"/>
-      </svg>
-      <span>Fortnix <b>Wrap</b></span>
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".1"/><path d="M9 8h4l10 16h-4zM19 8h4L13 24H9z" fill="currentColor"/></svg>
+      <span>Fortnix Wrap</span>
     </a>
-    <nav>
-      <a href="#/">Projects</a>
-      <a href="#/integrations">Integrations</a>
-      <a href="#/settings">Settings</a>
-      <span id="backend" class="pill" title="Which planner writes your videos"></span>
-    </nav>
-  </header>
-  <main id="app"><p class="muted">Loading...</p></main>
+    <a class="navlink" href="#/" data-nav="">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      Products
+    </a>
+    <a class="navlink" href="#/integrations" data-nav="integrations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+      Integrations
+    </a>
+    <a class="navlink" href="#/settings" data-nav="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+      Settings
+    </a>
+    <div class="grow"></div>
+    <span class="pill" data-backend title="Who plans your videos"></span>
+  </aside>
+
+  <div class="content">
+    <header class="topbar">
+      <a class="brand" href="#/">
+        <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".1"/><path d="M9 8h4l10 16h-4zM19 8h4L13 24H9z" fill="currentColor"/></svg>
+        <span>Fortnix Wrap</span>
+      </a>
+      <span class="pill" data-backend title="Who plans your videos"></span>
+    </header>
+    <main id="app"><p class="muted">Loading...</p></main>
+  </div>
+
+  <nav class="tabbar" aria-label="Main">
+    <a class="navlink" href="#/" data-nav="">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      Products
+    </a>
+    <a class="navlink" href="#/integrations" data-nav="integrations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+      Integrations
+    </a>
+    <a class="navlink" href="#/settings" data-nav="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+      Settings
+    </a>
+  </nav>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>
 </body>
