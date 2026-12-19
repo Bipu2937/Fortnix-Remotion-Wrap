@@ -50,6 +50,19 @@ The terminal tool works the same as on a computer:
   --corpus examples/rosterly/website.md examples/rosterly/docs.md
 ```
 
+## Update to the latest version
+
+The web app is built into the server, so pull and rebuild the server, then restart:
+
+```sh
+cd ~/Fortnix-Remotion-Wrap
+git pull
+(cd server && go build -o fortnix-wrap ./cmd/fortnix-wrap)
+bash termux/start.sh --restart
+```
+
+If `cli/` changed too, also run `(cd cli && cargo build --release)`. Running `bash termux/setup.sh` again does all of it, more slowly.
+
 ## How rendering works here
 
 `setup.sh --render` installs Node, fonts and Chromium in Debian, installs the renderer's packages with Termux's own npm
