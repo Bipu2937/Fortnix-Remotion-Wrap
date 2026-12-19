@@ -147,3 +147,40 @@ pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
   pre { font-size: 12px; overflow-x: auto; }
   video, img { max-width: 100%; }
 }
+
+/* Buttons that are working: no double presses, a small spinner. */
+button.busy, .btn.busy { pointer-events: none; opacity: 0.7; position: relative; }
+button.busy::after, .btn.busy::after {
+  content: ""; display: inline-block; width: 12px; height: 12px; margin-left: 8px; vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Where a video is: Plan, Check, Approve, Render, Share. */
+.steps-card { margin-bottom: 20px; padding: 14px 18px; }
+.steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.steps li { flex: 1; counter-increment: step; font-size: 13px; font-weight: 700; color: var(--muted);
+  padding-top: 10px; border-top: 3px solid var(--line); }
+.steps li::before { content: counter(step) ". "; }
+.steps li.done { color: var(--text); border-top-color: var(--teal); }
+.steps li.now { color: var(--teal); border-top-color: var(--teal); box-shadow: 0 -3px 0 0 var(--violet) inset; }
+.steps li.now.bad { color: var(--warn); border-top-color: var(--warn); box-shadow: none; }
+
+/* Cards that fold away. */
+details.card > summary { cursor: pointer; list-style: revert; }
+details.card[open] > summary { margin-bottom: 12px; }
+details.inline > summary { cursor: pointer; }
+.quick label { margin-top: 12px; }
+
+@media (max-width: 960px) {
+  /* On narrow screens, the main work (making or watching a video) comes before settings. */
+  .cols > :last-child { order: -1; }
+}
+@media (max-width: 600px) {
+  .kinds { grid-template-columns: 1fr 1fr; }
+  .kind { padding: 10px; }
+  .kind .small { display: none; }
+  .steps li { font-size: 11px; }
+  .steps li::before { content: ""; }
+  .hero { padding: 18px; }
+}

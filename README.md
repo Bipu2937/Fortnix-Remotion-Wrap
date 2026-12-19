@@ -39,8 +39,10 @@ make browser                # downloads Chrome Headless Shell for Remotion (once
 ./server/fortnix-wrap       # then open http://127.0.0.1:8787
 ```
 
-In the web app: create a product, drop in your files or paste a URL, pick a video kind, press **Plan this video**,
-read the claim checks, edit the script if you like, press **Approve**, then **Render video**.
+In the web app: type your product's name, paste your website address or some text, pick a video type and press
+**Make my video**. Read the script and the claim checks, edit anything you like, then press **Approve and render**.
+A step tracker on each video shows where it is (plan, check, approve, render, share) and what to do next. Add
+screenshots, a logo and music on the product's page when you want more than text.
 
 With Docker instead: `docker compose up --build`, then open http://127.0.0.1:8787.
 
