@@ -94,6 +94,20 @@ func main() {
 		EnvModel:    os.Getenv("FNX_MODEL"),
 		EnvPublic:   os.Getenv("FNX_PUBLIC_URL"),
 	}
+	// Paths cross into child processes with their own working folders, so make them absolute.
+	if abs, err := filepath.Abs(cfg.RendererDir); err == nil {
+		cfg.RendererDir = abs
+	}
+	if strings.ContainsRune(cfg.FnxBin, filepath.Separator) {
+		if abs, err := filepath.Abs(cfg.FnxBin); err == nil {
+			cfg.FnxBin = abs
+		}
+	}
+	if strings.ContainsRune(cfg.NodeBin, filepath.Separator) {
+		if abs, err := filepath.Abs(cfg.NodeBin); err == nil {
+			cfg.NodeBin = abs
+		}
+	}
 	token := os.Getenv("FNX_ADMIN_TOKEN")
 	if strings.TrimSpace(os.Getenv("FNX_PUBLIC_URL")) != "" && token == "" {
 		log.Fatal("FNX_PUBLIC_URL is set but FNX_ADMIN_TOKEN is not. A server the internet can reach needs an admin token; set one in .env.")
@@ -150,12 +164,12 @@ func main() {
 		log.Fatal(err)
 	}
 	// A PID file so stop scripts can find this server.
-	pidFile := filepath.Join(*dataDir, "fortnix-wrap.pid")
+	pidFile := filepath.Join(st.Dir(), "fortnix-wrap.pid")
 	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
 	defer os.Remove(pidFile)
 
 	s := run.Settings()
-	log.Printf("Fortnix Remotion Wrap %s on http://%s (planner: %s, data: %s, guard: %s, renderer: %s)", version, *addr, s.Backend, *dataDir, cfg.FnxBin, cfg.RendererDir)
+	log.Printf("Fortnix Remotion Wrap %s on http://%s (planner: %s, data: %s, guard: %s, renderer: %s)", version, *addr, s.Backend, st.Dir(), cfg.FnxBin, cfg.RendererDir)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
 	}

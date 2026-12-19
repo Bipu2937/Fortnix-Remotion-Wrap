@@ -760,7 +760,8 @@ async function viewVideo(id) {
       } catch (e) { toast(e.message, true); }
     } }, "Save size and style")) : null);
 
-  const studioCard = plan ? studioPanel(v, reload) : null;
+  const settings = await api("GET", "/settings").catch(() => null);
+  const studioCard = plan ? studioPanel(v, reload, settings) : null;
 
   const posting = (v.posts || []).some((p) => p.status === "pending" || p.status === "posting");
   const publishCard = v.status === "rendered" ? await publishPanel(v) : null;
@@ -771,8 +772,13 @@ async function viewVideo(id) {
 }
 
 // Storyboard, visual check and voice-over: look at the frames before the full render.
-function studioPanel(v, reload) {
+function studioPanel(v, reload, settings) {
   const id = v.id;
+  // Say up front why voice-over can't run, instead of an error after the tap.
+  const hasVoiceText = (v.plan?.scenes || []).some((s) => (s.voiceover || "").trim());
+  const voiceBlocked = !settings?.elevenLabsKeySet
+    ? h("p", { class: "hint" }, "Voice-over uses your ElevenLabs account. ", h("a", { href: "#/settings" }, "Add your key in Settings"), " to turn it on.")
+    : !hasVoiceText ? h("p", { class: "hint" }, "Add a voice-over line to a scene in the script below, then save, to turn this on.") : null;
   const busy = BUSY.has(v.status);
   const sb = v.storyboard;
   const vc = v.visualCheck;
@@ -806,8 +812,9 @@ function studioPanel(v, reload) {
     h("div", { class: "row" },
       h("button", { disabled: busy || sb?.status === "rendering", onclick: () => post("storyboard", "Making the storyboard") },
         sb?.status === "rendering" ? "Making storyboard..." : sb ? "Storyboard again" : "Make a storyboard"),
-      h("button", { disabled: busy || vo?.status === "generating", onclick: () => post("voiceover", "Generating the voice-over") },
+      h("button", { disabled: busy || vo?.status === "generating" || !!voiceBlocked, onclick: () => post("voiceover", "Generating the voice-over") },
         vo?.status === "generating" ? "Generating voice-over..." : vo?.status === "ready" ? "Voice-over again" : "Add voice-over")),
+    voiceBlocked,
     sb?.status === "failed" ? h("pre", { style: "white-space:pre-wrap;margin-top:10px" }, sb.error || "The storyboard did not finish.") : null,
     vo?.status === "failed" ? h("pre", { style: "white-space:pre-wrap;margin-top:10px" }, vo.error || "The voice-over did not finish.") : null,
     vo?.status === "ready" ? h("p", { class: "muted small" }, `Voice-over ready for ${vo.scenes} scene(s). Approve and render to hear it.`) : null,

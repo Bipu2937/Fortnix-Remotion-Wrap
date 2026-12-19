@@ -265,6 +265,11 @@ func NewID(prefix string) string {
 }
 
 func Open(dir string) (*Store, error) {
+	// Always absolute: these paths are handed to fnx and to the renderer, which run in other
+	// folders (the renderer runs in renderer/), so a relative "data" would point elsewhere.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	s := &Store{dir: dir, projects: map[string]*Project{}, videos: map[string]*Video{}}
 	for _, d := range []string{"projects", "videos"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {

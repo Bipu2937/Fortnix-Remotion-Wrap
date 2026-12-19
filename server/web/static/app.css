@@ -184,3 +184,18 @@ details.inline > summary { cursor: pointer; }
   .steps li::before { content: ""; }
   .hero { padding: 18px; }
 }
+
+/* Nothing may be wider than the screen: long paths in errors and logs wrap, and grid and
+   flex children may shrink below their content's width. */
+html, body { max-width: 100%; overflow-x: clip; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.cols > *, .grid > *, .row > *, .spread > * { min-width: 0; }
+.card { max-width: 100%; overflow-wrap: anywhere; }
+video, img, textarea, input, select { max-width: 100%; }
+.hint { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+
+@media (max-width: 600px) {
+  /* The header takes two rows on a phone, so let it scroll away instead of covering cards. */
+  .top { position: static; backdrop-filter: none; background: var(--bg); }
+  #toast { bottom: 12px; width: calc(100vw - 24px); max-width: none; text-align: center; }
+}
