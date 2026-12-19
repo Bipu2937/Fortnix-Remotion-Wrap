@@ -594,7 +594,9 @@ fn render_local(renderer: &Path, plan: &Path, assets: Option<&Path>, out: &Path)
     } else {
         std::env::current_dir()?.join(out)
     };
-    let mut cmd = Command::new("node");
+    // NODE_BIN lets Termux run the renderer inside Debian (termux/node-in-debian).
+    let node = std::env::var("NODE_BIN").unwrap_or_else(|_| "node".into());
+    let mut cmd = Command::new(node);
     cmd.arg(&script)
         .arg("--plan")
         .arg(abs(plan))

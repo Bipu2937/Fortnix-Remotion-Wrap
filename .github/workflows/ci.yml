@@ -21,13 +21,22 @@ jobs:
       - name: Rust guardrail and CLI
         run: cd cli && cargo test && cargo build --release
       - name: Go server
-        run: cd server && test -z "$(gofmt -l .)" && go vet ./... && go test ./... && go build ./...
+        run: cd server && test -z "$(gofmt -l .)" && go vet ./... && go test ./... && go build ./... && GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/fortnix-wrap
       - name: Renderer
         run: cd renderer && npm ci && npx tsc --noEmit && npx remotion browser ensure
       - name: Render the sample reel
         run: make sample
       - name: Render every example (stills, storyboard, videos, transparent WebM)
         run: make samples
+      - name: Termux scripts (syntax, and a render through the Debian wrapper with proot stood in)
+        run: |
+          for f in termux/setup.sh termux/start.sh termux/node-in-debian; do bash -n "$f"; done
+          mkdir -p /tmp/fake
+          printf '#!/usr/bin/env bash\nwhile [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n' > /tmp/fake/proot-distro
+          chmod +x /tmp/fake/proot-distro
+          PATH=/tmp/fake:$PATH NODE_BIN=$PWD/termux/node-in-debian FNX_RENDER_CONCURRENCY=2 \
+            ./cli/target/release/fnx render-local --plan examples/rosterly/plan.logo.json \
+            --corpus examples/rosterly/website.md --out out/termux-logo.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: rosterly-samples

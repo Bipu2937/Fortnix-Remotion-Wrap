@@ -44,6 +44,11 @@ read the claim checks, edit the script if you like, press **Approve**, then **Re
 
 With Docker instead: `docker compose up --build`, then open http://127.0.0.1:8787.
 
+### On an Android phone (Termux)
+
+`bash termux/setup.sh` builds everything in Termux, `bash termux/setup.sh --render` adds rendering through Debian,
+and `bash termux/start.sh` starts it. Details: [docs/termux.md](docs/termux.md).
+
 ## From the terminal
 
 The `fnx` client talks to the running server (`FNX_SERVER`, default `http://127.0.0.1:8787`).

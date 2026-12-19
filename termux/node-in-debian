@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stands in for "node" in Termux: runs it inside the Debian that termux/setup.sh --render installed,
+# in the same folder, with Termux's home folder at the same path. The server and fnx use it through NODE_BIN.
+set -euo pipefail
+DISTRO="${FNX_DISTRO:-debian}"
+pass=()
+for v in REMOTION_BROWSER_EXECUTABLE FNX_RENDER_CONCURRENCY; do
+  if [ -n "${!v:-}" ]; then pass+=("$v=${!v}"); fi
+done
+exec proot-distro login "$DISTRO" --bind "$HOME:$HOME" -- \
+  env "${pass[@]}" bash -c 'cd "$1" && shift && exec node "$@"' _ "$PWD" "$@"

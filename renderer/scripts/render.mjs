@@ -8,6 +8,7 @@
 // plan.json is { "kind": "<kind>", "props": {...} }; kinds: flythrough reel spotlight release promo howto stats quote.
 // --scale 0.5 renders smaller; --stills DIR writes six JPEG frames instead of a video;
 // --storyboard DIR writes one frame from the middle of each part (cover, each scene, end card);
+// FNX_RENDER_CONCURRENCY sets how many frames render at once (Termux uses 2).
 // --output mp4|webm|gif|prores picks the file type; --extra DIR serves files named "video:NAME".
 // (see docs/plan-schema.md). Files named "asset:NAME" in the props are served
 // from --assets. Progress is printed as JSON lines on stdout so the Go server
@@ -233,7 +234,7 @@ const main = async () => {
       composition,
       ...outCfg,
       outputLocation: out,
-      concurrency: args.concurrency ? Number(args.concurrency) : null,
+      concurrency: args.concurrency ? Number(args.concurrency) : process.env.FNX_RENDER_CONCURRENCY ? Number(process.env.FNX_RENDER_CONCURRENCY) : null,
       onProgress: ({ progress }) => {
         const p = Math.floor(progress * 100);
         if (p !== last) {

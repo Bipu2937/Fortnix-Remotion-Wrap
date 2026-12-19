@@ -1,0 +1,50 @@
+# Running Fortnix Wrap in Termux (Android)
+
+Termux runs the whole app on an Android phone: the web app, the planner, the claim checks, `fnx`, the API
+and the MCP server. Rendering videos needs a normal Linux, so `--render` installs Debian inside Termux
+(with proot-distro) and runs only the renderer there.
+
+## Set up
+
+Install Termux (the F-Droid or GitHub release), then:
+
+```sh
+pkg install -y git
+git clone https://github.com/Bipu2937/Fortnix-Remotion-Wrap
+cd Fortnix-Remotion-Wrap
+bash termux/setup.sh            # without rendering
+bash termux/setup.sh --render   # with rendering (about 1 to 2 GB more)
+```
+
+Keep the repo in Termux's home folder, not on shared storage, so Debian can see it.
+
+## Start it
+
+```sh
+bash termux/start.sh
+```
+
+Open http://127.0.0.1:8787 in the phone's browser. With no Anthropic key the planner runs offline; add a key in
+Settings for Claude. `termux-wake-lock` is turned on so Android doesn't pause a render when the screen is off.
+
+The terminal tool works the same as on a computer:
+
+```sh
+./cli/target/release/fnx guard --plan examples/rosterly/plan.demo.json \
+  --corpus examples/rosterly/website.md examples/rosterly/docs.md
+```
+
+## How rendering works here
+
+`setup.sh --render` installs Node, fonts and Chromium in Debian, runs `npm ci` for the renderer there and downloads
+Remotion's Chrome Headless Shell for ARM (falling back to Debian's Chromium). It then points `NODE_BIN` at
+`termux/node-in-debian`, which runs `node` inside Debian in the same folder. The server and `fnx render-local` both
+use `NODE_BIN`. Renders use two frames at a time (`FNX_RENDER_CONCURRENCY`); raise it on a phone with more memory.
+
+Expect a phone to render much more slowly than a computer, and to get warm.
+
+## What is tested
+
+GitHub's build checks the scripts' syntax, builds the server for Android (arm64), and renders a video through the
+`node-in-debian` wrapper with proot stood in. It does not run on a real phone, so the first run on yours is the real
+test. If a step fails, the message from `setup.sh` says which one.

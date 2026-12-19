@@ -35,3 +35,7 @@ tmp/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Written by termux/setup.sh on the phone
+termux/.local-env
+termux/.node
