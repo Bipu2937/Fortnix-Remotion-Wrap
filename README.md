@@ -185,6 +185,29 @@ Set a product's default look on its page, change it per video, or pass it throug
 frame 0, so the first frame works as a thumbnail. The plan format is in [docs/plan-schema.md](docs/plan-schema.md).
 To preview templates while you change them: `cd renderer && npm run studio`.
 
+## The offline engine: media in, video out, no AI
+
+Drop in screenshots, clips, a logo and music, and pick **Let the app choose**. With no AI set, a built-in engine
+(plain Go, runs on a phone) makes the whole video; with Claude set, it still makes the choices you left open and
+Claude writes the copy. It:
+
+- **Reads every picture:** size, whether it's a logo, a desktop or phone screenshot, a photo or a graphic, its
+  colours, how bright and busy it is, and where the detail is.
+- **Reads clip and music lengths** from MP4, MOV, M4A, WAV and MP3 headers.
+- **Picks the video type** from the mix: phone screenshots make a reel, three or more desktop screenshots a
+  fly-through, a few pictures a promo, music alone an audiogram, code a developer demo, a changelog a release video.
+- **Picks the colours** from your logo (or your screenshots' accent colour) when the brand kit is still the default,
+  and checks they read on the background.
+- **Picks the style** from the pictures: editorial for photos, minimal for plain light screenshots, sunset for warm
+  brand colours, neon for dark screenshots with vivid colours.
+- **Builds the scenes** in file-name order, frames phone screenshots in a phone and desktop ones in a browser, aims
+  the camera at the busiest part of each picture, and fits scene lengths to the music with cuts on the beat.
+- **Writes captions** only from what you gave it: lines of your text matched to each picture by its file name, or
+  the file name itself ("02-wage-cost-view.png" becomes "Wage cost view"). Names like "IMG_32890" give no caption.
+
+The video page lists what it decided, and everything can be changed. The guardrail still checks the plan.
+From a terminal: `./server/fortnix-wrap plan-media --dir media --name Product --out plan.json`.
+
 ## Storyboard, visual check and voice-over
 
 Before the full render, press **Make a storyboard** on a video (or `fnx storyboard VIDEO`). It renders one frame

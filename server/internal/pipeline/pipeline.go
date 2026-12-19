@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/engine"
 	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/hooks"
 	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/planner"
 	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/publish"
@@ -219,10 +220,27 @@ func (r *Runner) runPlan(ctx context.Context, id string) {
 		r.fail(id, err)
 		return
 	}
-	if strings.TrimSpace(req.Corpus) == "" {
-		r.fail(id, errors.New("this project has no source text yet; add your website, docs or changelog first"))
-		return
+	// The offline engine looks at the media first: it decides what the owner left open
+	// (the kind when "auto", size, style, brand colours) for every planner, and builds the
+	// whole video itself when no AI is set.
+	media := engine.Analyse(r.st.AssetDir(v.ProjectID), req.Assets)
+	if !r.hasOwnText(v.ProjectID) {
+		if len(media) == 0 {
+			r.fail(id, errors.New("add your website, some text, or your screenshots, clips, logo or music first"))
+			return
+		}
+		if err := r.namesSource(v.ProjectID, req.ProjectName, media); err != nil {
+			r.fail(id, err)
+			return
+		}
+		if req, err = r.request(v); err != nil {
+			r.fail(id, err)
+			return
+		}
 	}
+	d := engine.Decide(req, media)
+	req = engine.Apply(req, d)
+	r.applyDecision(id, v, d)
 	llm := r.llm()
 	var props map[string]any
 	var report *GuardReport
@@ -238,7 +256,7 @@ func (r *Runner) runPlan(ctx context.Context, id string) {
 				feedback = ""
 				continue
 			}
-			rep, err := r.Guard(p, req.Corpus, v.ProjectID, v.Kind)
+			rep, err := r.Guard(p, req.Corpus, v.ProjectID, req.Kind)
 			if err != nil {
 				r.fail(id, err)
 				return
@@ -257,15 +275,72 @@ func (r *Runner) runPlan(ctx context.Context, id string) {
 		}
 	}
 	if props == nil {
-		r.st.LogVideo(id, "planning offline from the source text")
-		props = planner.Offline(req)
-		report, err = r.Guard(props, req.Corpus, v.ProjectID, v.Kind)
+		r.st.LogVideo(id, "planning offline with the engine")
+		var notes []string
+		props, notes = engine.Plan(req, media)
+		if plannerName == "offline" {
+			plannerName = "offline engine"
+		}
+		_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.Decisions = append(v.Decisions, notes...); return nil })
+		report, err = r.Guard(props, req.Corpus, v.ProjectID, req.Kind)
 		if err != nil {
 			r.fail(id, err)
 			return
 		}
 	}
 	r.store(ctx, id, props, report, plannerName, req.Corpus, true)
+}
+
+// hasOwnText reports whether the owner gave any text (not just the engine's file-name source).
+func (r *Runner) hasOwnText(projectID string) bool {
+	p, err := r.st.Project(projectID)
+	if err != nil {
+		return false
+	}
+	for _, s := range p.Sources {
+		if s.Kind != "auto" {
+			return true
+		}
+	}
+	return false
+}
+
+// namesSource replaces the engine's source text: the product name and the captions taken
+// from file names, so a media-only project has text for the guardrail to check against.
+func (r *Runner) namesSource(projectID, product string, media []engine.Media) error {
+	p, err := r.st.Project(projectID)
+	if err != nil {
+		return err
+	}
+	for _, s := range p.Sources {
+		if s.Kind == "auto" {
+			_ = r.st.DeleteSource(projectID, s.ID)
+		}
+	}
+	_, err = r.st.AddSource(projectID, "Your file names", "auto", "", engine.NamesSource(product, media))
+	return err
+}
+
+// applyDecision records what the engine chose on the video (and the brand on the product,
+// when it was still the default), so the owner sees it and can change it.
+func (r *Runner) applyDecision(id string, v *store.Video, d engine.Decision) {
+	if d.Brand != nil {
+		_, _ = r.st.UpdateProject(v.ProjectID, func(p *store.Project) error { p.Brand = *d.Brand; return nil })
+	}
+	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error {
+		v.Kind = d.Kind
+		if v.Format == "" && d.Format != "" {
+			v.Format = d.Format
+		}
+		if d.Style != nil {
+			v.Style = d.Style
+		}
+		v.Decisions = append([]string{}, d.Notes...)
+		return nil
+	})
+	for _, n := range d.Notes {
+		r.st.LogVideo(id, "%s", n)
+	}
 }
 
 // Replan stores an edited plan and re-runs both checks.

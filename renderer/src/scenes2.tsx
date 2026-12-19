@@ -209,13 +209,17 @@ export const VideoScene: React.FC<{ scene: Scene; length: number }> = ({ scene, 
   return (
     <AbsoluteFill>
       {src ? <OffthreadVideo src={src} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }} /> : null}
-      <AbsoluteFill style={{ background: `linear-gradient(${portrait ? 180 : 90}deg, ${brand.background}ee 0%, ${brand.background}66 55%, transparent 100%)` }} />
-      <SafeArea style={{ alignItems: portrait ? "flex-end" : "center" }}>
-        <div style={{ marginTop: "auto", marginBottom: portrait ? 0 : "auto", maxWidth: portrait ? "100%" : "55%", display: "flex", flexDirection: "column", gap: 24 * u }}>
-          <Heading text={scene.headline} size={(portrait ? 96 : 84) * u} gradientText />
-          {scene.body ? <Body text={scene.body} size={(portrait ? 44 : 38) * u} /> : null}
-        </div>
-      </SafeArea>
+      {scene.headline || scene.body ? (
+        <>
+          <AbsoluteFill style={{ background: `linear-gradient(${portrait ? 180 : 90}deg, ${brand.background}ee 0%, ${brand.background}66 55%, transparent 100%)` }} />
+          <SafeArea style={{ alignItems: portrait ? "flex-end" : "center" }}>
+            <div style={{ marginTop: "auto", marginBottom: portrait ? 0 : "auto", maxWidth: portrait ? "100%" : "55%", display: "flex", flexDirection: "column", gap: 24 * u }}>
+              {scene.headline ? <Heading text={scene.headline} size={(portrait ? 96 : 84) * u} gradientText /> : null}
+              {scene.body ? <Body text={scene.body} size={(portrait ? 44 : 38) * u} /> : null}
+            </div>
+          </SafeArea>
+        </>
+      ) : null}
     </AbsoluteFill>
   );
 };

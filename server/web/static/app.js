@@ -4,6 +4,7 @@
 "use strict";
 
 const KINDS = {
+  auto: { label: "Let the app choose", ratio: "auto", hint: "Looks at your pictures, clips, logo, music and text, then picks the type, size, colours and style. Works with no AI." },
   flythrough: { label: "Product fly-through", ratio: "16:9", hint: "Glides over your screenshots with a callout on each." },
   reel: { label: "Explainer reel", ratio: "9:16", hint: "Vertical story for Instagram, Facebook and TikTok." },
   spotlight: { label: "Feature spotlight", ratio: "16:9", hint: "Three to five features, each with a few bullets." },
@@ -244,34 +245,55 @@ function viewToken() {
 // ---------- projects ----------
 
 // The kinds people pick most, first in the quick start.
-const QUICK_KINDS = ["promo", "reel", "spotlight", "demo", "release", "flythrough", "howto", "stats", "quote", "logo", "audiogram", "lowerthird"];
+const QUICK_KINDS = ["auto", "promo", "reel", "spotlight", "demo", "release", "flythrough", "howto", "stats", "quote", "logo", "audiogram", "lowerthird"];
 
 async function viewProjects() {
   const projects = await api("GET", "/projects");
   const name = h("input", { placeholder: "Product name, for example Rosterly", required: true });
   const url = h("input", { type: "url", placeholder: "https://yourproduct.com (optional)" });
   const text = h("textarea", { style: "min-height:90px", placeholder: "Or paste your website copy, a feature list or release notes" });
+  const files = h("input", { type: "file", multiple: true, accept: "image/*,video/*,audio/*,.lottie,.json,.md,.txt" });
+  const fileNote = h("p", { class: "hint" }, "Screenshots, clips, your logo and music. With no AI set, the app builds the video from these on its own.");
+  files.addEventListener("change", () => {
+    const n = files.files.length;
+    fileNote.textContent = n ? `${n} file${n === 1 ? "" : "s"} ready to upload.` : "Screenshots, clips, your logo and music.";
+  });
   const kind = h("select", {}, QUICK_KINDS.map((k) => h("option", { value: k }, `${KINDS[k].label} (${KINDS[k].ratio})`)));
-  const hint = h("p", { class: "muted small", style: "margin:6px 0 0" }, KINDS.promo.hint);
+  const hint = h("p", { class: "muted small", style: "margin:6px 0 0" }, KINDS.auto.hint);
   kind.addEventListener("change", () => (hint.textContent = KINDS[kind.value].hint));
 
   const quick = async (e) => {
     e.preventDefault();
-    if (!name.value.trim()) return toast("Give your product a name", true);
-    const sources = [];
-    if (url.value.trim()) sources.push({ url: url.value.trim() });
-    if (text.value.trim()) sources.push({ title: "Pasted text", text: text.value.trim() });
-    if (!sources.length) return toast("Add your website address or paste some text about the product", true);
+    const productName = name.value.trim();
+    if (!productName) return toast("Give your product a name", true);
+    if (!url.value.trim() && !text.value.trim() && !files.files.length) {
+      return toast("Add some media, your website address, or some text about the product", true);
+    }
     const btn = e.submitter || e.target.querySelector("button[type=submit]");
     btn.disabled = true;
-    btn.textContent = url.value.trim() ? "Reading your site and planning..." : "Planning...";
+    const step = (t) => (btn.textContent = t);
     try {
-      const v = await api("POST", "/v1/videos", { projectName: name.value.trim(), kind: kind.value, sources });
+      // Reuse a product with the same name, so a second video goes to the same place.
+      const existing = (await api("GET", "/projects")).find((p) => p.name.toLowerCase() === productName.toLowerCase());
+      const p = existing || (await api("POST", "/projects", { name: productName }));
+      if (files.files.length) {
+        step(`Uploading ${files.files.length} file${files.files.length === 1 ? "" : "s"}...`);
+        const fd = new FormData();
+        for (const f of files.files) fd.append("file", f, f.name);
+        await api("POST", `/projects/${p.id}/assets`, fd);
+      }
+      if (url.value.trim()) {
+        step("Reading your site...");
+        await api("POST", `/projects/${p.id}/sources`, { kind: "url", url: url.value.trim() });
+      }
+      if (text.value.trim()) await api("POST", `/projects/${p.id}/sources`, { kind: "text", title: "Pasted text", text: text.value.trim() });
+      step("Planning...");
+      const v = await api("POST", `/projects/${p.id}/videos`, { kind: kind.value });
       location.hash = "#/v/" + v.id;
     } catch (err) {
       toast(err.message, true);
       btn.disabled = false;
-      btn.textContent = "Make my video";
+      step("Make my video");
     }
   };
   const create = async (e) => {
@@ -288,16 +310,17 @@ async function viewProjects() {
     h("section", { class: "card hero" },
       h("h1", {}, "Motion videos about ", h("span", {}, "your product"), "."),
       h("p", { class: "muted", style: "max-width:720px" },
-        "Give it your website or some text. Claude plans the video from that material only, every claim is checked against it, and nothing renders until you approve."),
+        "Drop in your screenshots, clips, logo and music, or give it your website or some text. Claude plans the video, or the built-in engine does it with no AI. Every claim is checked against your material, and nothing renders until you approve."),
       h("form", { class: "quick", onsubmit: quick },
         h("div", { class: "row" }, h("div", { style: "flex:1;min-width:220px" }, h("label", {}, "Product"), name),
           h("div", { style: "flex:1;min-width:220px" }, h("label", {}, "Video type"), kind)),
         hint,
+        h("label", {}, "Media"), files, fileNote,
         h("label", {}, "Website"), url,
         h("label", {}, "Text"), text,
         h("div", { class: "row", style: "margin-top:14px" },
           h("button", { class: "primary", type: "submit" }, "Make my video"),
-          h("span", { class: "muted small" }, "You can add screenshots, a logo and music afterwards.")))),
+          h("span", { class: "muted small" }, "Any one of media, website or text is enough.")))),
     h("div", { class: "spread" }, h("h3", { style: "margin:0" }, "Products"),
       h("details", { class: "inline" }, h("summary", { class: "muted small" }, "Add a product without a video"),
         h("form", { class: "row", style: "margin-top:8px", onsubmit: create }, h("div", { style: "flex:1" }, emptyName),
@@ -474,7 +497,7 @@ async function viewProject(id) {
     } }, "Save rules")));
 
   // New video
-  let kind = "flythrough";
+  let kind = "auto";
   const kindHint = h("p", { class: "muted small", style: "margin:8px 0 0" }, KINDS[kind].hint);
   const kindBtns = Object.entries(KINDS).map(([k, v]) => {
     const el = h("button", { class: "kind" + (k === kind ? " on" : ""), type: "button", onclick: () => {
@@ -496,12 +519,12 @@ async function viewProject(id) {
     h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, "Size, style and file type for this video"), look.el,
       h("label", {}, "File type"), output,
       h("p", { class: "muted small" }, "WebM and ProRes keep a transparent background (pick background: transparent), for laying over other footage in an editor.")),
-    h("div", { style: "margin-top:14px" }, h("button", { class: "primary", disabled: !p.sources.length, onclick: async () => {
+    h("div", { style: "margin-top:14px" }, h("button", { class: "primary", disabled: !p.sources.length && !p.assets.length, onclick: async () => {
       try {
         const v = await api("POST", `/projects/${id}/videos`, { kind, brief: brief.value, output: output.value, ...look.value() });
         location.hash = "#/v/" + v.id;
       } catch (e) { toast(e.message, true); }
-    } }, p.sources.length ? "Plan this video" : "Add your material first")));
+    } }, p.sources.length || p.assets.length ? "Plan this video" : "Add your material first")));
 
   // Default look for every new video of this product
   const defaults = styleControls(p.defaults?.style || {}, p.defaults?.format || "", true);
@@ -728,6 +751,11 @@ async function viewVideo(id) {
   }
 
   // Checks
+  const decided = v.decisions && v.decisions.length
+    ? h("div", { class: "card" }, h("h2", {}, "What the app decided"),
+        h("ul", { class: "decisions" }, v.decisions.map((d) => h("li", { class: "small" }, d))),
+        h("p", { class: "hint" }, "Change any of it in Size and style, the brand kit or the script."))
+    : null;
   const checks = h("div", { class: "card" }, h("h2", {}, "Claim checks"), guardView(v.guard), aiView(v.aiCheck),
     v.status === "blocked" ? h("p", { class: "note", style: "margin-top:12px" }, "This plan is blocked until every error is fixed. Edit the text below so it only says what your sources say, then save.") : null);
 
@@ -766,7 +794,7 @@ async function viewVideo(id) {
   const posting = (v.posts || []).some((p) => p.status === "pending" || p.status === "posting");
   const publishCard = v.status === "rendered" ? await publishPanel(v) : null;
 
-  mount(header, stepper, h("div", { class: "cols" }, h("div", {}, checks, lookCard), h("div", {}, stage, publishCard, editCard, studioCard)));
+  mount(header, stepper, h("div", { class: "cols" }, h("div", {}, decided, checks, lookCard), h("div", {}, stage, publishCard, editCard, studioCard)));
   const studioBusy = v.storyboard?.status === "rendering" || v.voiceOver?.status === "generating";
   if (BUSY.has(v.status) || posting || studioBusy) pollTimer = setTimeout(reload, 2500);
 }

@@ -199,3 +199,4 @@ video, img, textarea, input, select { max-width: 100%; }
   .top { position: static; backdrop-filter: none; background: var(--bg); }
   #toast { bottom: 12px; width: calc(100vw - 24px); max-width: none; text-align: center; }
 }
+.decisions { margin: 0; padding-left: 18px; } .decisions li { margin: 4px 0; }

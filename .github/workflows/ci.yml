@@ -45,3 +45,4 @@ jobs:
             out/*.webm
             out/stills/*.jpg
             out/storyboard/*
+            out/plan.auto.json

@@ -244,20 +244,25 @@ const ScreenshotScene: React.FC<{ scene: Scene; length: number }> = ({ scene, le
   const calloutIn = useEnterAt(18);
   const camera: Camera = scene.camera ?? (props.kind === "flythrough" ? "tilt" : "zoom");
   const src = resolveAsset(scene.image, props.assetBase);
-  const imgW = portrait ? width * 0.84 : width * 0.56;
-  const imgH = portrait ? height * 0.36 : height * 0.62;
+  // With no words to show, the picture gets the whole stage.
+  const bare = !scene.headline && !scene.body && !scene.caption;
+  const imgW = portrait ? width * 0.84 : width * (bare ? 0.78 : 0.56);
+  const imgH = portrait ? height * (bare ? 0.6 : 0.36) : height * (bare ? 0.74 : 0.62);
+  const fx = Math.max(0, Math.min(1, scene.focus?.x ?? 0.5));
+  const fy = Math.max(0, Math.min(1, scene.focus?.y ?? 0));
+  const origin = `${(fx * 100).toFixed(1)}% ${(fy * 100).toFixed(1)}%`;
   const device = scene.device ?? "none";
   const phone = device === "phone";
   const w = phone ? Math.min(imgW, imgH * 0.5) : imgW;
   const hgt = phone ? Math.min(imgH * 1.25, w * 2.05) : imgH;
   const inner = src ? (
-    <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top center" }} />
+    <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: scene.focus ? origin : "top center" }} />
   ) : (
     <MockWindow brand={brand} label={scene.caption} width={w} height={hgt} />
   );
   const shot = (
     <div style={{ perspective: 1800 * u, opacity: enter }}>
-      <div style={{ transform: cameraTransform(camera, p), transformStyle: "preserve-3d" }}>
+      <div style={{ transform: cameraTransform(camera, p), transformStyle: "preserve-3d", transformOrigin: scene.focus ? origin : "50% 50%" }}>
         <DeviceFrame device={device} width={w} height={hgt} u={u} brand={brand} label={scene.caption}>
           {inner}
         </DeviceFrame>
@@ -272,11 +277,13 @@ const ScreenshotScene: React.FC<{ scene: Scene; length: number }> = ({ scene, le
   return (
     <SafeArea style={{ alignItems: "center" }}>
       <div style={{ margin: "auto", width: "100%", display: "flex", flexDirection: portrait ? "column" : "row", gap: 56 * u, alignItems: "center" }}>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 26 * u, order: portrait ? 2 : 0 }}>
-          {callout}
-          <Heading text={scene.headline} size={(portrait ? 84 : 76) * u} />
-          {scene.body ? <Body text={scene.body} size={(portrait ? 42 : 36) * u} /> : null}
-        </div>
+        {bare ? null : (
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 26 * u, order: portrait ? 2 : 0 }}>
+            {callout}
+            {scene.headline ? <Heading text={scene.headline} size={(portrait ? 84 : 76) * u} /> : null}
+            {scene.body ? <Body text={scene.body} size={(portrait ? 42 : 36) * u} /> : null}
+          </div>
+        )}
         {shot}
       </div>
     </SafeArea>

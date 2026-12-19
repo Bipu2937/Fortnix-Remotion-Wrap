@@ -53,6 +53,12 @@ samples: renderer cli
 	done
 	node renderer/scripts/render.mjs --plan $(EX)/plan.lowerthird.json --output webm --out out/rosterly-lowerthird.webm
 	node renderer/scripts/render.mjs --plan $(EX)/plan.audiogram.json --assets $(EX)/assets --out out/rosterly-audiogram.mp4
+	# The offline engine: a video from media alone (screenshots and a logo, no text, no AI).
+	cd server && go build -o fortnix-wrap ./cmd/fortnix-wrap
+	./server/fortnix-wrap plan-media --dir $(EX)/media --name Rosterly --out out/plan.auto.json --corpus out/auto-corpus.md
+	./cli/target/release/fnx guard --plan out/plan.auto.json --corpus out/auto-corpus.md
+	node renderer/scripts/render.mjs --plan out/plan.auto.json --assets $(EX)/media --stills out/stills --scale 0.5
+	./cli/target/release/fnx render-local --plan out/plan.auto.json --corpus out/auto-corpus.md --assets $(EX)/media --out out/rosterly-auto.mp4
 
 clean:
 	rm -rf cli/target renderer/.bundle server/fortnix-wrap out

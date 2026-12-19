@@ -101,6 +101,7 @@ pub struct Report {
 // Keys whose values are not on-screen text.
 const SKIP_KEYS: &[&str] = &[
     "image",
+    "focus",
     "logo",
     "music",
     "voice",

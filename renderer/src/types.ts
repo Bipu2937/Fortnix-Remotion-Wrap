@@ -63,6 +63,8 @@ export type Scene = {
   caption?: string;
   /** How the camera moves over the image. */
   camera?: Camera;
+  /** Where the detail is in the image (0..1 across and down); the camera moves toward it. */
+  focus?: { x: number; y: number };
   /** A number that counts up, e.g. { value: "12 hours", label: "saved each week" }. Must come from the sources. */
   stat?: { value: string; label?: string };
   /** Bars, a line or a donut that grow. Values are strings so the guardrail can check them, e.g. "40%". */

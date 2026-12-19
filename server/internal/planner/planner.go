@@ -252,10 +252,19 @@ func Normalise(m map[string]any, r Request) map[string]any {
 	if arr, ok := m["scenes"].([]any); ok {
 		for _, x := range arr {
 			sc, ok := x.(map[string]any)
-			if !ok || str(sc["headline"]) == "" {
+			// A scene needs a headline, unless it shows one of the owner's pictures or clips
+			// (the offline engine leaves the headline empty when a file name says nothing).
+			if !ok || (str(sc["headline"]) == "" && !images[str(sc["image"])] && !videos[str(sc["video"])]) {
 				continue
 			}
 			s := map[string]any{"headline": str(sc["headline"])}
+			if f, ok := sc["focus"].(map[string]any); ok {
+				fx, okx := f["x"].(float64)
+				fy, oky := f["y"].(float64)
+				if okx && oky && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1 {
+					s["focus"] = map[string]any{"x": fx, "y": fy}
+				}
+			}
 			if v := str(sc["layout"]); Layouts[v] && v != "auto" {
 				if v != "changes" || r.Kind == "release" {
 					s["layout"] = v

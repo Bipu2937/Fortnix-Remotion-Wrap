@@ -9,7 +9,8 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
 
 ```jsonc
 {
-  "kind": "reel",                       // flythrough reel spotlight release promo howto stats quote
+  "kind": "reel",                       // flythrough reel spotlight release promo howto stats quote (or "auto"
+                                        // when creating a video: the offline engine picks from the media)
                                         // demo logo lowerthird audiogram
   "props": {
     "format": "portrait",               // landscape | portrait | square | feed (optional; the kind sets a default)
@@ -55,6 +56,7 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
         "caption": "Roster builder",     // callout on the image
         "camera": "tilt",                // zoom pan tilt orbit parallax none
         "device": "laptop",              // browser laptop phone none: a frame around the image
+        "focus": { "x": 0.7, "y": 0.6 }, // where the detail is (0..1); the camera moves toward it
         "voiceover": "One sentence the narrator says, from the source.",
         "seconds": 4                     // optional fixed length
       },

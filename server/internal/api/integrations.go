@@ -62,9 +62,9 @@ func in(list []string, v string) bool {
 }
 
 func checkVideoOptions(kind, format string, style map[string]any) error {
-	if kind != "" {
+	if kind != "" && kind != "auto" { // "auto": the offline engine picks the kind from the media
 		if _, ok := planner.Kinds[kind]; !ok {
-			return fmt.Errorf("kind must be one of %s", strings.Join(sortedKinds(), ", "))
+			return fmt.Errorf("kind must be auto or one of %s", strings.Join(sortedKinds(), ", "))
 		}
 	}
 	if format != "" && !in(formats, format) {

@@ -141,6 +141,8 @@ type Video struct {
 	VisualCheck *VisualCheck `json:"visualCheck,omitempty"`
 	// Voice-over generated for this video.
 	VoiceOver *VoiceOver `json:"voiceOver,omitempty"`
+	// What the offline engine decided on its own (kind, size, colours, style, timing), in plain words.
+	Decisions []string `json:"decisions,omitempty"`
 }
 
 type Storyboard struct {

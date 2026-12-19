@@ -74,6 +74,12 @@ func firstExisting(def string, paths ...string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "plan-media" {
+		if err := planMedia(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	loadDotEnv(".env")
 	loadDotEnv(filepath.Join("..", ".env"))
 	addr := flag.String("addr", env("FNX_ADDR", "127.0.0.1:8787"), "listen address")
