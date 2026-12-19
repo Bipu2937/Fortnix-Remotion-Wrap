@@ -28,8 +28,20 @@ A warning that a `--bind` "overlaps with an existing one" is harmless.
 bash termux/start.sh
 ```
 
-Open http://127.0.0.1:8787 in the phone's browser. With no Anthropic key the planner runs offline; add a key in
-Settings for Claude. `termux-wake-lock` is turned on so Android doesn't pause a render when the screen is off.
+Open http://127.0.0.1:8787 in the phone's browser.
+
+## Stop it
+
+- **Ctrl+C** in the session that runs it (Termux's extra keys: CTRL, then C). Closing that session works too.
+- **From any other session:** `bash termux/stop.sh`. It finds the server and any render it started, including
+  ones left over from an earlier session, stops them, and releases the wake lock.
+- **Already running:** `bash termux/start.sh` notices and offers to restart it, or to run on the next free port.
+  `bash termux/start.sh --restart` restarts without asking. Or pick a port yourself: `FNX_ADDR=127.0.0.1:8788 bash termux/start.sh`.
+
+Swiping Termux away from recent apps doesn't stop it while it holds a wake lock, because Android keeps Termux
+running in the background. Use one of the ways above, or Exit in Termux's notification. With no Anthropic key the planner runs offline; add a key in
+Settings for Claude. `termux-wake-lock` is turned on so Android doesn't pause a render when the screen is off,
+and released when the server stops.
 
 The terminal tool works the same as on a computer:
 

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -106,7 +107,7 @@ func main() {
 		log.Fatal("Settings has a public address but FNX_ADMIN_TOKEN is not set. Set FNX_ADMIN_TOKEN, or clear publicUrl in data/settings.json.")
 	}
 	run := pipeline.New(cfg, st)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	run.Start(ctx)
 
@@ -137,9 +138,27 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(sh)
 	}()
-	s := run.Settings()
-	log.Printf("Fortnix Remotion Wrap %s on http://%s (planner: %s, data: %s, guard: %s, renderer: %s)", version, *addr, s.Backend, *dataDir, cfg.FnxBin, cfg.RendererDir)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			log.Fatalf("Port %s is already in use, most likely by Fortnix Wrap that is still running.\n"+
+				"  Open http://%s in your browser to use it, or stop it first:\n"+
+				"    Termux: bash termux/stop.sh\n"+
+				"    Elsewhere: pkill -f fortnix-wrap\n"+
+				"  Or run this one on another port: FNX_ADDR=127.0.0.1:8788", *addr, *addr)
+		}
 		log.Fatal(err)
 	}
+	// A PID file so stop scripts can find this server.
+	pidFile := filepath.Join(*dataDir, "fortnix-wrap.pid")
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
+	defer os.Remove(pidFile)
+
+	s := run.Settings()
+	log.Printf("Fortnix Remotion Wrap %s on http://%s (planner: %s, data: %s, guard: %s, renderer: %s)", version, *addr, s.Backend, *dataDir, cfg.FnxBin, cfg.RendererDir)
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Print(err)
+	}
+	// Give running jobs a moment to see the shutdown and kill their renderers.
+	time.Sleep(300 * time.Millisecond)
 }

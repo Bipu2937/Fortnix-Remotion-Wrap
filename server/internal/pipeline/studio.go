@@ -71,10 +71,11 @@ func (r *Runner) runStoryboard(id string) {
 	dir := filepath.Join(r.st.VideoDir(id), "storyboard")
 	_ = os.RemoveAll(dir)
 	args := append(r.renderArgs(v, planPath), "--storyboard", dir, "--scale", "0.5")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(r.baseCtx(), 10*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, r.cfg.NodeBin, args...)
 	cmd.Dir = r.cfg.RendererDir
+	ownGroup(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	r.st.LogVideo(id, "making the storyboard")

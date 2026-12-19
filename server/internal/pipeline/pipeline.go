@@ -49,10 +49,20 @@ type Runner struct {
 	plan   chan string
 	Hooks  *hooks.Dispatcher
 	Poster *publish.Poster
+	// base ends when the server shuts down, so jobs started outside the queues stop too.
+	base context.Context
 }
 
 func New(cfg Config, st *store.Store) *Runner {
 	return &Runner{cfg: cfg, st: st, render: make(chan string, 256), plan: make(chan string, 256), Hooks: hooks.New(st), Poster: publish.New(st)}
+}
+
+// baseCtx is the server's lifetime, or Background before Start (tests).
+func (r *Runner) baseCtx() context.Context {
+	if r.base != nil {
+		return r.base
+	}
+	return context.Background()
 }
 
 // Summary is the video as events and the automation API describe it.
@@ -95,6 +105,7 @@ func (r *Runner) PublicVideoURL(id string) string {
 
 // Start launches the workers: two planners, one renderer (renders are heavy).
 func (r *Runner) Start(ctx context.Context) {
+	r.base = ctx
 	for i := 0; i < 2; i++ {
 		go func() {
 			for {
@@ -479,6 +490,7 @@ func (r *Runner) runRender(ctx context.Context, id string) {
 	defer cancel()
 	cmd := exec.CommandContext(cctx, r.cfg.NodeBin, args...)
 	cmd.Dir = r.cfg.RendererDir
+	ownGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()

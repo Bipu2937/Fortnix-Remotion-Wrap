@@ -30,7 +30,7 @@ jobs:
         run: make samples
       - name: Termux scripts (syntax, and a render through the Debian wrapper with proot stood in)
         run: |
-          for f in termux/setup.sh termux/start.sh termux/node-in-debian; do bash -n "$f"; done
+          for f in termux/setup.sh termux/start.sh termux/stop.sh termux/node-in-debian; do bash -n "$f"; done
           mkdir -p /tmp/fake
           printf '#!/usr/bin/env bash\nwhile [ "$1" != "--" ]; do shift; done; shift; exec "$@"\n' > /tmp/fake/proot-distro
           chmod +x /tmp/fake/proot-distro
