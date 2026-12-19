@@ -95,9 +95,12 @@ for (const size of sizes) {
       captureBeyondViewport: true,
       clip: { x: 0, y: 0, width: size.width, height, scale: 1 },
     });
+    // Remotion's connection wraps the CDP answer as { value }.
+    const data = shot?.value?.data ?? shot?.data;
+    if (!data) throw new Error("no screenshot data from Chrome");
     const file = `${size.name}-${name}.jpg`;
-    writeFileSync(join(out, file), Buffer.from(shot.data, "base64"));
-    if (args.log) console.log(`UISHOT-BEGIN ${file}\n${shot.data}\nUISHOT-END ${file}`);
+    writeFileSync(join(out, file), Buffer.from(data, "base64"));
+    if (args.log) console.log(`UISHOT-BEGIN ${file}\n${data}\nUISHOT-END ${file}`);
   }
 }
 await browser.close({ silent: true });
