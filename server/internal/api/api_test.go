@@ -145,8 +145,9 @@ func TestAutomationFlow(t *testing.T) {
 		t.Fatalf("v1 create %d %v", c, v)
 	}
 	id := v["id"].(string)
-	// Rendering needs Chrome, which tests do not have, so stop at approved/queued/render_failed.
-	vid := e.waitStatus(id, store.StatusQueued, store.StatusRendering, store.StatusRenderFailed, store.StatusApproved)
+	// Rendering needs Chrome, which tests do not have, so the auto-render ends in render_failed.
+	// Wait for that end state: faking "rendered" any earlier races with the render job.
+	vid := e.waitStatus(id, store.StatusRenderFailed)
 	if vid.Format != "square" || vid.Style["preset"] != "neon" {
 		t.Fatalf("format/style lost: %v %v", vid.Format, vid.Style)
 	}
