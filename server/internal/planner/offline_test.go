@@ -66,3 +66,15 @@ func TestNormaliseDropsUnknownAssetsAndLayouts(t *testing.T) {
 		t.Fatal("camera dropped")
 	}
 }
+
+func TestOfflineDemoUsesCodeBlocks(t *testing.T) {
+	corpus := "### README.md\n# Acme SDK\n\nShip faster with Acme.\n\n## Install\n\n```bash\nnpm install acme-sdk\n```\n\n## Use it\n\n```ts\nimport { Acme } from \"acme-sdk\";\nconst a = new Acme();\n```\n"
+	m := Offline(Request{Kind: "demo", Brand: store.Brand{Name: "Acme"}, Corpus: corpus})
+	sc := m["scenes"].([]map[string]any)
+	if len(sc) != 3 || sc[0]["layout"] != "kinetic" || sc[1]["layout"] != "terminal" || sc[2]["layout"] != "code" {
+		t.Fatalf("got %v", sc)
+	}
+	if sc[1]["headline"] != "Install" {
+		t.Fatalf("terminal headline %v", sc[1]["headline"])
+	}
+}

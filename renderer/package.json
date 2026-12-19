@@ -14,6 +14,7 @@
     "@remotion/bundler": "4.0.550",
     "@remotion/cli": "4.0.550",
     "@remotion/lottie": "4.0.550",
+    "@remotion/media-utils": "4.0.550",
     "@remotion/noise": "4.0.550",
     "@remotion/renderer": "4.0.550",
     "@remotion/transitions": "4.0.550",

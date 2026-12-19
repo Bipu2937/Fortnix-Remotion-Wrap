@@ -30,6 +30,12 @@ Managers using Rosterly spend 3 hours less on rosters each week.
 
 "We used to build the roster on a whiteboard every Sunday night. Now it takes ten minutes." - Mia, cafe owner
 
+## Growing every month
+
+Rosters built in Rosterly: 1,200 in September, 1,900 in October and 2,800 in November.
+
+Where shifts were swapped in November: 64% in the app, 36% by the manager.
+
 ## Pricing
 
 Plans start at $4 per staff member per month. Every plan includes unlimited rosters.

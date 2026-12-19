@@ -133,6 +133,63 @@ type Video struct {
 	AutoPublish []PublishRequest `json:"autoPublish,omitempty"`
 	CallbackURL string           `json:"callbackUrl,omitempty"`
 	Posts       []Post           `json:"posts"`
+
+	// mp4 (default), webm, gif or prores.
+	Output string `json:"output,omitempty"`
+	// Storyboard: one frame per part, rendered before the full video.
+	Storyboard  *Storyboard  `json:"storyboard,omitempty"`
+	VisualCheck *VisualCheck `json:"visualCheck,omitempty"`
+	// Voice-over generated for this video.
+	VoiceOver *VoiceOver `json:"voiceOver,omitempty"`
+}
+
+type Storyboard struct {
+	Status string           `json:"status"` // rendering, ready, failed
+	Error  string           `json:"error,omitempty"`
+	Shots  []StoryboardShot `json:"shots"`
+	At     time.Time        `json:"at"`
+}
+
+type StoryboardShot struct {
+	File    string  `json:"file"`
+	Label   string  `json:"label"`
+	Seconds float64 `json:"seconds"`
+}
+
+type VisualCheck struct {
+	OK      bool          `json:"ok"`
+	Skipped bool          `json:"skipped,omitempty"`
+	Note    string        `json:"note,omitempty"`
+	Issues  []VisualIssue `json:"issues"`
+	At      time.Time     `json:"at"`
+}
+
+type VisualIssue struct {
+	Frame   int    `json:"frame"`
+	Label   string `json:"label"`
+	Problem string `json:"problem"`
+	Fix     string `json:"fix,omitempty"`
+}
+
+type VoiceOver struct {
+	Status string    `json:"status"` // generating, ready, failed
+	Error  string    `json:"error,omitempty"`
+	Voice  string    `json:"voice,omitempty"`
+	Scenes int       `json:"scenes"`
+	At     time.Time `json:"at"`
+}
+
+// OutputExt is the file extension for an output type.
+func OutputExt(output string) string {
+	switch output {
+	case "webm":
+		return ".webm"
+	case "gif":
+		return ".gif"
+	case "prores":
+		return ".mov"
+	}
+	return ".mp4"
 }
 
 // NewVideo is what a caller asks for when making a video.
@@ -145,6 +202,7 @@ type NewVideo struct {
 	AutoApprove bool
 	AutoPublish []PublishRequest
 	CallbackURL string
+	Output      string
 }
 
 type PublishRequest struct {
@@ -185,6 +243,10 @@ type Settings struct {
 	// PublicURL is how the internet reaches this server, e.g. https://videos.example.com.
 	// Needed for Instagram, TikTok and OAuth sign-ins.
 	PublicURL string `json:"publicUrl,omitempty"`
+	// Text-to-speech for voice-overs, with the owner's own ElevenLabs key.
+	ElevenLabsAPIKey string `json:"elevenLabsApiKey,omitempty"`
+	VoiceID          string `json:"voiceId,omitempty"`
+	TTSModel         string `json:"ttsModel,omitempty"`
 }
 
 type Store struct {
@@ -232,6 +294,12 @@ func Open(dir string) (*Store, error) {
 			}
 			if v.Posts == nil {
 				v.Posts = []Post{}
+			}
+			if v.Storyboard != nil && v.Storyboard.Status == "rendering" {
+				v.Storyboard.Status, v.Storyboard.Error = "failed", "server restarted; make the storyboard again"
+			}
+			if v.VoiceOver != nil && v.VoiceOver.Status == "generating" {
+				v.VoiceOver.Status, v.VoiceOver.Error = "failed", "server restarted; generate the voice-over again"
 			}
 			for i := range v.Posts {
 				if v.Posts[i].Status == PostPosting || v.Posts[i].Status == PostPending {
@@ -550,7 +618,7 @@ func (s *Store) CreateVideo(projectID string, in NewVideo) (*Video, error) {
 		origin = "web"
 	}
 	v := &Video{ID: NewID("vid"), ProjectID: projectID, Kind: in.Kind, Brief: in.Brief, Status: StatusPlanning, Log: []string{}, Posts: []Post{},
-		Format: format, Style: style, Origin: origin, AutoApprove: in.AutoApprove, AutoPublish: in.AutoPublish, CallbackURL: in.CallbackURL,
+		Format: format, Style: style, Origin: origin, AutoApprove: in.AutoApprove, AutoPublish: in.AutoPublish, CallbackURL: in.CallbackURL, Output: in.Output,
 		CreatedAt: time.Now().UTC()}
 	if err := s.saveVideo(v); err != nil {
 		return nil, err

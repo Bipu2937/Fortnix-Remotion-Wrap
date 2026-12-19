@@ -6,7 +6,9 @@
 //   node scripts/render.mjs --bundle-only
 //
 // plan.json is { "kind": "<kind>", "props": {...} }; kinds: flythrough reel spotlight release promo howto stats quote.
-// --scale 0.5 renders smaller; --stills DIR writes six JPEG frames instead of a video.
+// --scale 0.5 renders smaller; --stills DIR writes six JPEG frames instead of a video;
+// --storyboard DIR writes one frame from the middle of each part (cover, each scene, end card);
+// --output mp4|webm|gif|prores picks the file type; --extra DIR serves files named "video:NAME".
 // (see docs/plan-schema.md). Files named "asset:NAME" in the props are served
 // from --assets. Progress is printed as JSON lines on stdout so the Go server
 // and the Rust CLI can follow it:
@@ -17,12 +19,20 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join, resolve, dirname } from "node:path";
+import { basename, extname, join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
-const KINDS = new Set(["flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote"]);
+const KINDS = new Set(["flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote", "demo", "logo", "lowerthird", "audiogram"]);
+
+// Output types. prores and webm keep a transparent background (for overlays such as lower thirds).
+const OUTPUTS = {
+  mp4: { codec: "h264", crf: 17 },
+  webm: { codec: "vp9", crf: 28, imageFormat: "png", pixelFormat: "yuva420p" },
+  gif: { codec: "gif", everyNthFrame: 2 },
+  prores: { codec: "prores", proResProfile: "4444", imageFormat: "png", pixelFormat: "yuva444p10le" },
+};
 
 const emit = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 const fail = (message) => {
@@ -97,11 +107,23 @@ const MIME = {
   ".webm": "video/webm",
 };
 
-const serveAssets = (dir) =>
+// Serves the project's assets at / and, with --extra, the video's own files
+// (such as its voice-over) at /_v/. Paths cannot leave either folder.
+const serveAssets = (dir, extraDir) =>
   new Promise((ok) => {
-    const base = resolve(dir);
+    const assetsBase = dir ? resolve(dir) : null;
+    const extraBase = extraDir ? resolve(extraDir) : null;
     const server = createServer((req, res) => {
-      const name = decodeURIComponent((req.url ?? "/").split("?")[0].replace(/^\/+/, ""));
+      let name = decodeURIComponent((req.url ?? "/").split("?")[0].replace(/^\/+/, ""));
+      let base = assetsBase;
+      if (name.startsWith("_v/")) {
+        base = extraBase;
+        name = name.slice(3);
+      }
+      if (!base) {
+        res.writeHead(404).end();
+        return;
+      }
       const file = resolve(base, name);
       if (!file.startsWith(base + "/") || !existsSync(file) || !statSync(file).isFile()) {
         res.writeHead(404).end();
@@ -124,7 +146,7 @@ const main = async () => {
     emit({ event: "bundled", dir: serveUrl });
     return;
   }
-  if (!args.plan || (!args.out && !args.stills)) fail("usage: render.mjs --plan plan.json --out out.mp4 [--assets DIR]");
+  if (!args.plan || (!args.out && !args.stills && !args.storyboard)) fail("usage: render.mjs --plan plan.json --out out.mp4 [--assets DIR]");
 
   let plan;
   try {
@@ -138,8 +160,8 @@ const main = async () => {
   if (args.format) inputProps.format = String(args.format);
 
   let server;
-  if (args.assets) {
-    server = await serveAssets(String(args.assets));
+  if (args.assets || args.extra) {
+    server = await serveAssets(args.assets ? String(args.assets) : null, args.extra ? String(args.extra) : null);
     inputProps.assetBase = `http://127.0.0.1:${server.address().port}`;
   }
 
@@ -170,24 +192,43 @@ const main = async () => {
       emit({ event: "thumb", out: resolve(String(args.thumb)) });
     }
     const scale = args.scale ? Number(args.scale) : 1;
+    if (args.storyboard) {
+      const dir = resolve(String(args.storyboard));
+      mkdirSync(dir, { recursive: true });
+      const frames = composition.props.storyboard ?? [];
+      const list = [];
+      for (let i = 0; i < frames.length; i++) {
+        const output = join(dir, `${String(i).padStart(2, "0")}.jpg`);
+        await renderStill({ ...common, composition, output, frame: frames[i].frame, imageFormat: "jpeg", jpegQuality: 80, scale: args.scale ? Number(args.scale) : 0.5 });
+        list.push({ file: `${String(i).padStart(2, "0")}.jpg`, frame: frames[i].frame, label: frames[i].label, seconds: frames[i].frame / composition.fps });
+        emit({ event: "still", out: output, frame: frames[i].frame });
+      }
+      writeFileSync(join(dir, "storyboard.json"), JSON.stringify({ fps: composition.fps, frames: composition.durationInFrames, width: composition.width, height: composition.height, shots: list }));
+      emit({ event: "done", out: dir, frames: composition.durationInFrames, seconds: composition.durationInFrames / composition.fps });
+      return;
+    }
     if (args.stills) {
       mkdirSync(resolve(String(args.stills)), { recursive: true });
       const n = composition.durationInFrames;
       for (let i = 0; i < 6; i++) {
         const frame = Math.min(n - 1, Math.round(((i + 0.5) / 6) * n));
-        const output = resolve(String(args.stills), `${kind}-${String(i).padStart(2, "0")}.jpg`);
+        const stem = basename(String(args.plan)).replace(/\.json$/, "").replace(/^plan\./, "") || kind;
+        const output = resolve(String(args.stills), `${stem}-${String(i).padStart(2, "0")}.jpg`);
         await renderStill({ ...common, composition, output, frame, imageFormat: "jpeg", jpegQuality: 80, scale });
         emit({ event: "still", out: output, frame });
       }
       emit({ event: "done", out: resolve(String(args.stills)), frames: n, seconds: n / composition.fps });
       return;
     }
+    const kindOut = String(args.output ?? "mp4");
+    const outCfg = OUTPUTS[kindOut];
+    if (!outCfg) fail(`unknown output "${kindOut}", expected ${Object.keys(OUTPUTS).join(", ")}`);
     let last = -1;
     await renderMedia({
       scale,
       ...common,
       composition,
-      codec: "h264",
+      ...outCfg,
       outputLocation: out,
       concurrency: args.concurrency ? Number(args.concurrency) : null,
       onProgress: ({ progress }) => {

@@ -2,7 +2,10 @@
 // all write this shape (see ../../docs/plan-schema.md). Keep it in sync with
 // server/internal/planner/planner.go (schemaFor) and cli/src/guard.rs.
 
-export const KINDS = ["flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote"] as const;
+export const KINDS = [
+  "flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote",
+  "demo", "logo", "lowerthird", "audiogram",
+] as const;
 export type Kind = (typeof KINDS)[number];
 
 export type Brand = {
@@ -34,9 +37,20 @@ export type Layout =
   | "quote"
   | "steps"
   | "lottie"
-  | "changes";
+  | "changes"
+  | "terminal"
+  | "code"
+  | "kinetic"
+  | "video"
+  | "audiogram"
+  | "logo"
+  | "lowerthird";
 
-export type Camera = "none" | "zoom" | "pan" | "tilt" | "orbit";
+export type Camera = "none" | "zoom" | "pan" | "tilt" | "orbit" | "parallax";
+export type Device = "none" | "browser" | "laptop" | "phone";
+
+/** A word of narration with its time in seconds from the start of the scene. */
+export type Word = { w: string; start: number; end: number };
 
 export type Scene = {
   layout?: Layout;
@@ -51,8 +65,20 @@ export type Scene = {
   camera?: Camera;
   /** A number that counts up, e.g. { value: "12 hours", label: "saved each week" }. Must come from the sources. */
   stat?: { value: string; label?: string };
-  /** Bars that grow. Values are strings so the guardrail can check them, e.g. "40%". */
-  chart?: { items: { label: string; value: string }[] };
+  /** Bars, a line or a donut that grow. Values are strings so the guardrail can check them, e.g. "40%". */
+  chart?: { type?: "bar" | "line" | "donut"; items: { label: string; value: string }[] };
+  /** A device frame around the image. */
+  device?: Device;
+  /** A terminal session typed out: commands and their output, copied from the sources. */
+  terminal?: { title?: string; lines: { cmd?: string; out?: string }[] };
+  /** A code walkthrough with syntax colours; highlight is a list of 1-based line numbers. */
+  code?: { language?: string; filename?: string; code: string; highlight?: number[] };
+  /** A video clip (B-roll) behind the text: "asset:clip.mp4". */
+  video?: string;
+  /** What the narrator says during this scene. Checked against the sources like any other text. */
+  voiceover?: string;
+  /** Set by the server after text-to-speech: the audio file and word timings. */
+  narration?: { audio: string; words: Word[]; duration: number };
   /** A quote copied word for word from the sources. */
   quote?: { text: string; author?: string };
   /** A Lottie animation file: "asset:anim.lottie.json" or an https URL. */
@@ -66,9 +92,12 @@ export type ReleaseItem = {
   text: string;
 };
 
-export type Transition = "none" | "fade" | "slide" | "wipe" | "flip" | "cube" | "clock" | "iris" | "push" | "zoom";
-export type TextMotion = "fade" | "rise" | "typewriter" | "blur" | "pop" | "cascade" | "highlight";
-export type Background = "aurora" | "particles" | "waves" | "grid" | "solid" | "image";
+export type Transition = "none" | "fade" | "slide" | "wipe" | "flip" | "cube" | "clock" | "iris" | "push" | "zoom" | "glitch";
+export type TextMotion = "fade" | "rise" | "typewriter" | "blur" | "pop" | "cascade" | "highlight" | "wave" | "bounce" | "glitch";
+export type Background = "aurora" | "mesh" | "particles" | "waves" | "grid" | "dots" | "solid" | "image" | "transparent";
+export type Grade = "none" | "filmic" | "warm" | "cool" | "mono" | "vivid";
+export type CameraDrift = "static" | "drift" | "push";
+export type TitleEffect = "none" | "gradient" | "extrude" | "glow" | "outline";
 export type Card = "glass" | "solid" | "outline" | "none";
 export type Pace = "relaxed" | "normal" | "snappy";
 export type Preset = "fortnix" | "minimal" | "bold" | "neon" | "editorial" | "sunset";
@@ -89,6 +118,18 @@ export type Style = {
   progressBar?: boolean;
   /** The logo in a corner on every scene. */
   watermark?: boolean;
+  /** Finishing layers, drawn over the content in this order: grade, light leaks, grain, vignette. */
+  grade?: Grade;
+  lightLeaks?: boolean;
+  grain?: number; // 0 to 1
+  vignette?: number; // 0 to 1
+  /** Slow continuous camera move over every scene, for a one-take feel. */
+  camera?: CameraDrift;
+  titleEffect?: TitleEffect;
+  /** Word-by-word captions of the voice-over. */
+  captions?: boolean;
+  /** Cut scenes on the beat of the music. */
+  beatSync?: boolean;
 };
 
 export type VideoProps = {
@@ -108,6 +149,12 @@ export type VideoProps = {
   disclosure?: string;
   /** Set by the render script: where "asset:" files are served from. */
   assetBase?: string;
+  /** Set while rendering: beat times of the music, in seconds. */
+  beats?: number[];
+  /** Set while rendering: music length in seconds (audiogram videos). */
+  musicSeconds?: number;
+  /** Set while rendering: middle frame of each part, for storyboards. */
+  storyboard?: { frame: number; label: string }[];
 };
 
 export const FPS = 30;

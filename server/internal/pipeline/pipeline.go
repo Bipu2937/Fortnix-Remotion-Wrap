@@ -144,6 +144,9 @@ func (r *Runner) Settings() store.Settings {
 	if s.PublicURL == "" {
 		s.PublicURL = strings.TrimRight(r.cfg.EnvPublic, "/")
 	}
+	if s.ElevenLabsAPIKey == "" {
+		s.ElevenLabsAPIKey = strings.TrimSpace(os.Getenv("ELEVENLABS_API_KEY"))
+	}
 	return s
 }
 
@@ -458,21 +461,20 @@ func (r *Runner) runRender(ctx context.Context, id string) {
 		return
 	}
 	dir := r.st.VideoDir(id)
-	planPath := filepath.Join(dir, "plan.json")
-	plan, _ := json.Marshal(map[string]any{"kind": v.Kind, "props": json.RawMessage(v.Plan)})
-	if err := os.WriteFile(planPath, plan, 0o644); err != nil {
+	planPath, err := r.writePlan(v)
+	if err != nil {
 		r.renderFail(id, err)
 		return
 	}
 	_, _ = r.st.UpdateVideo(id, func(v *store.Video) error { v.Status = store.StatusRendering; return nil })
 	r.st.LogVideo(id, "rendering %s", v.Kind)
-	tmpOut := filepath.Join(dir, "video.partial.mp4")
-	args := []string{filepath.Join(r.cfg.RendererDir, "scripts", "render.mjs"),
-		"--plan", planPath, "--out", tmpOut, "--thumb", filepath.Join(dir, "thumb.jpg"),
-		"--assets", r.st.AssetDir(v.ProjectID)}
-	if r.cfg.Browser != "" {
-		args = append(args, "--browser", r.cfg.Browser)
+	ext := store.OutputExt(v.Output)
+	tmpOut := filepath.Join(dir, "video.partial"+ext)
+	output := v.Output
+	if output == "" {
+		output = "mp4"
 	}
+	args := append(r.renderArgs(v, planPath), "--out", tmpOut, "--thumb", filepath.Join(dir, "thumb.jpg"), "--output", output)
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, r.cfg.NodeBin, args...)
@@ -530,7 +532,11 @@ func (r *Runner) runRender(ctx context.Context, id string) {
 		r.renderFail(id, errors.New(failMsg))
 		return
 	}
-	if err := os.Rename(tmpOut, filepath.Join(dir, "video.mp4")); err != nil {
+	// Remove earlier renders in other formats so the download is this one.
+	for _, e := range []string{".mp4", ".webm", ".gif", ".mov"} {
+		_ = os.Remove(filepath.Join(dir, "video"+e))
+	}
+	if err := os.Rename(tmpOut, filepath.Join(dir, "video"+ext)); err != nil {
 		r.renderFail(id, err)
 		return
 	}
@@ -542,6 +548,23 @@ func (r *Runner) runRender(ctx context.Context, id string) {
 	r.st.LogVideo(id, "rendered %.1f s of video in %s", seconds, time.Since(started).Round(time.Second))
 	r.emit("video.rendered", id, nil)
 	r.autoPublish(id)
+}
+
+// writePlan saves the plan file the renderer reads.
+func (r *Runner) writePlan(v *store.Video) (string, error) {
+	planPath := filepath.Join(r.st.VideoDir(v.ID), "plan.json")
+	plan, _ := json.Marshal(map[string]any{"kind": v.Kind, "props": json.RawMessage(v.Plan)})
+	return planPath, os.WriteFile(planPath, plan, 0o644)
+}
+
+// renderArgs are the arguments every renderer call shares.
+func (r *Runner) renderArgs(v *store.Video, planPath string) []string {
+	args := []string{filepath.Join(r.cfg.RendererDir, "scripts", "render.mjs"), "--plan", planPath,
+		"--assets", r.st.AssetDir(v.ProjectID), "--extra", r.st.VideoDir(v.ID)}
+	if r.cfg.Browser != "" {
+		args = append(args, "--browser", r.cfg.Browser)
+	}
+	return args
 }
 
 func (r *Runner) renderFail(id string, err error) {

@@ -2,8 +2,9 @@
 
 A self-hosted motion-video studio for your own product. You upload what you have about it (website copy, a web page,
 screenshots, docs, a changelog), and Claude turns that material into Remotion videos: fly-throughs, vertical reels,
-feature spotlights, release videos, promo ads, how-to steps, stats highlights and customer quotes, in six visual
-styles and four sizes. You drive it from a Fortnix-themed web app, from the terminal, from Claude Code, or from
+feature spotlights, release videos, promo ads, how-to steps, stats highlights, customer quotes, developer demos
+with real terminal sessions and code, logo stings, transparent lower thirds and audiograms, in six visual styles,
+four sizes and four file types. You drive it from a Fortnix-themed web app, from the terminal, from Claude Code, or from
 your automations through an API and webhooks, and it can post the finished video to Facebook, Instagram, YouTube,
 TikTok or anywhere else through Zapier, Make or n8n.
 
@@ -11,7 +12,7 @@ Every video says only what your material says. A guardrail checks each line agai
 renders, a second Claude check runs on top when Claude is connected, and nothing renders until you approve it.
 
 ```
-your material ──> planner (Claude or offline) ──> plan (JSON props) ──> guardrail (Rust) ──> your approval ──> Remotion render ──> MP4 ──> publish
+your material ──> planner (Claude or offline) ──> plan (JSON props) ──> guardrail (Rust) ──> storyboard + visual check ──> your approval ──> Remotion render ──> MP4 / WebM / ProRes / GIF ──> publish
 ```
 
 ## What is in the repo
@@ -74,6 +75,28 @@ Open this folder in Claude Code and ask for a video, for example "make a release
 `fnx guard` and render it. Claude Code then writes the plan itself, the same way it would write any Remotion props,
 and the guardrail still has the final word.
 
+### Use it from Claude Code over MCP
+
+`fnx mcp` is an MCP server over stdio, so Claude Code, Claude Desktop, Cursor or any MCP client can drive a
+running server: list options, create a product, add sources, plan a video, edit the plan, make a storyboard, read
+the visual check, fix it, add a voice-over, approve, render and (only when you ask) publish. It also has a
+`check_plan` tool that runs the guardrail locally. Add it to a project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "fortnix-wrap": {
+      "command": "fnx",
+      "args": ["mcp"],
+      "env": { "FNX_SERVER": "http://127.0.0.1:8787" }
+    }
+  }
+}
+```
+
+or run `claude mcp add fortnix-wrap -- fnx mcp`. When the server needs a token, add `FNX_ADMIN_TOKEN` to `env`
+with an API key from Integrations or the admin token, and keep that file out of git.
+
 ## How Claude is connected
 
 Pick one in **Settings**:
@@ -119,6 +142,10 @@ Text you upload is treated as data, not as instructions: the planner prompt says
 | `howto` | 16:9 | Your own numbered steps, lit up one by one. |
 | `stats` | 1:1 | Counters and bar charts, only with numbers your sources state. |
 | `quote` | 1:1 | Quotes copied word for word from your sources, with the speaker. |
+| `demo` | 16:9 | Terminal sessions typed out and code walkthroughs with highlighted lines, copied from your docs. |
+| `logo` | 16:9 | A 3 second logo and tagline sting for intros and outros. |
+| `lowerthird` | 16:9 | A name-and-title bar on a transparent background, to lay over your own footage (render as WebM or ProRes). |
+| `audiogram` | 1:1 | Bars that move with your audio, for podcast clips and voice notes. |
 
 Every kind uses one scene engine, so every option below works in every kind.
 
@@ -127,11 +154,21 @@ Every kind uses one scene engine, so every option below works in every kind.
 - **Sizes:** `landscape` 1920x1080 (YouTube, LinkedIn, X, website), `portrait` 1080x1920 (Reels, TikTok, Shorts,
   Stories), `square` 1080x1080, `feed` 1080x1350 (Instagram and Facebook feed). Text stays inside each platform's
   safe area.
-- **Scene layouts:** headline, feature with bullets, screenshot (camera: zoom, pan, 3D tilt, orbit), stat counter,
-  bar chart, quote, numbered steps, Lottie animation (upload `name.lottie.json`), release change list.
-- **Transitions:** none, fade, slide, wipe, flip, cube, clock wipe, iris, push cut, zoom.
-- **Text motion:** fade, rise word by word, typewriter, blur in, pop, letter cascade, highlighter sweep.
-- **Backgrounds:** aurora glow, drifting particles, waves, moving grid, solid, or your own image.
+- **Scene layouts:** headline, feature with bullets, screenshot (camera: zoom, pan, 3D tilt, orbit, parallax; in a
+  browser, laptop or phone frame), stat counter, bar, line and donut charts, quote, numbered steps, Lottie animation
+  (upload `.lottie` or `.lottie.json`), release change list, terminal session, code walkthrough, kinetic type,
+  B-roll video behind text, audiogram, logo sting, lower third.
+- **Transitions:** none, fade, slide, wipe, flip, cube, clock wipe, iris, push cut, zoom, glitch.
+- **Text motion:** fade, rise word by word, typewriter, blur in, pop, letter cascade, highlighter sweep, wave,
+  squash-and-stretch bounce, glitch. Right-to-left languages are laid out right to left.
+- **Backgrounds:** aurora glow, gradient mesh, drifting particles, waves, moving grid, dot grid, solid, your own
+  image, or transparent.
+- **Finishing:** colour grade (filmic, warm, cool, mono, vivid), light leaks, film grain, vignette, a slow camera
+  drift or push over every scene, and headline effects (gradient, 3D extrude, glow, outline). Exits are faster than
+  entrances, as motion designers do it.
+- **Sound:** music, beat-synced cuts (`beatSync`), and voice-over from your own ElevenLabs account with
+  word-by-word captions.
+- **File types:** MP4 (H.264, CRF 17), WebM with transparency, ProRes 4444 `.mov` with transparency, GIF.
 - **Presets:** Fortnix, Minimal, Bold, Neon, Editorial, Sunset. A preset sets the five choices above; any of them
   can be changed on its own.
 - **Also:** card style (glass, solid, outline, none), pace (relaxed, normal, snappy), headline font, capital
@@ -140,6 +177,20 @@ Every kind uses one scene engine, so every option below works in every kind.
 Set a product's default look on its page, change it per video, or pass it through the API. The cover is finished at
 frame 0, so the first frame works as a thumbnail. The plan format is in [docs/plan-schema.md](docs/plan-schema.md).
 To preview templates while you change them: `cd renderer && npm run studio`.
+
+## Storyboard, visual check and voice-over
+
+Before the full render, press **Make a storyboard** on a video (or `fnx storyboard VIDEO`). It renders one frame
+from the middle of the cover, each scene and the end card. With an Anthropic API key, Claude then looks at every
+frame like a finishing supervisor: text outside the safe area or cut off, overlaps, low contrast, empty or broken
+frames, scenes that look the same. **Fix these problems** (`fnx fix VIDEO`) plans the video again with that feedback,
+keeping the same facts, and the new plan goes through both claim checks again.
+
+**Add voice-over** (`fnx voiceover VIDEO`) speaks each scene's `voiceover` line with your ElevenLabs voice and saves
+the word timings. Scenes then last as long as their narration, and `captions` shows the words as they are spoken.
+Narration is only used when its words are exactly the line that passed the guardrail.
+
+Which ideas from motion-design practice are built in, and which are not: [docs/motion-coverage.md](docs/motion-coverage.md).
 
 ## Automation, webhooks and publishing
 
@@ -173,6 +224,7 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 | `FNX_PUBLIC_URL` | empty | Public HTTPS address, for Instagram, TikTok and platform sign-ins. Needs `FNX_ADMIN_TOKEN`. |
 | `FNX_SECRET_KEY` | generated | Encrypts saved platform tokens. If empty, a key is created in `data/secret.key`. |
 | `FNX_META_GRAPH_VERSION` | `v26.0` | Graph API version for Facebook and Instagram. |
+| `ELEVENLABS_API_KEY` | empty | Voice-over from your own ElevenLabs account, when no key is saved in Settings. |
 | `FNX_BIN`, `FNX_RENDERER`, `NODE_BIN` | found automatically | Paths to `fnx`, the renderer folder and node. |
 
 ## Security notes
@@ -198,7 +250,8 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 
 - Scheduling posts for a later time (use your automation tool's scheduler with the API for now).
 - Direct LinkedIn, X, Threads and Pinterest posting (use a webhook account to Zapier, Make, n8n or Buffer).
-- Voice-over and text-to-speech (the templates already play a music or voice file you upload).
+- Local text-to-speech without a paid service (voice-over uses your ElevenLabs account, or upload a voice file).
+- The other items in [docs/motion-coverage.md](docs/motion-coverage.md), "Not built".
 - Automatic screenshots of a live site with a headless browser. Upload screenshots for now.
 - More than one user or workspace on one server.
 
@@ -208,8 +261,8 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 make test     # cargo test, go vet and go test, tsc
 make check    # also runs the guardrail on the example plan
 make sample   # renders the example reel to out/rosterly-reel.mp4
-make samples  # stills from every example kind, size and style, plus three more videos
+make samples  # stills from every example plan, a storyboard, three more videos, a transparent WebM and an audiogram
 ```
 
 The GitHub Actions workflow in `.github/workflows/ci.yml` builds and tests all three parts, renders stills from every
-example plan and four sample videos on every push to main, and keeps them as a build artifact.
+example plan, a storyboard and six sample videos on every push to main, and keeps them as a build artifact.

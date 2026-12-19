@@ -23,6 +23,10 @@ import type { Brand, VideoProps } from "./types";
  */
 export const resolveAsset = (ref: string | undefined, base?: string) => {
   if (!ref) return undefined;
+  if (ref.startsWith("video:")) {
+    const name = ref.slice("video:".length);
+    return base ? `${base.replace(/\/$/, "")}/_v/${encodeURIComponent(name)}` : staticFile(name);
+  }
   if (ref.startsWith("asset:")) {
     const name = ref.slice("asset:".length);
     if (base) return `${base.replace(/\/$/, "")}/${encodeURIComponent(name)}`;

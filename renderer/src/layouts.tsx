@@ -5,6 +5,7 @@ import type { Brand, Camera, Layout, Scene, VideoProps } from "./types";
 import type { ResolvedStyle } from "./styles";
 import { AnimatedText } from "./motion/text";
 import { GradientText, Logo, MockWindow, ease, gradient, resolveAsset } from "./kit";
+import { AudiogramScene, CodeScene, KineticScene, LogoScene, LowerThirdScene, TerminalScene, VideoScene } from "./scenes2";
 
 // ---------------------------------------------------------------------------
 // Shared context and sizing
@@ -12,13 +13,13 @@ import { GradientText, Logo, MockWindow, ease, gradient, resolveAsset } from "./
 
 type Ctx = { props: VideoProps; style: ResolvedStyle; brand: Brand };
 export const VideoCtx = createContext<Ctx | null>(null);
-const useCtx = () => {
+export const useCtx = () => {
   const c = useContext(VideoCtx);
   if (!c) throw new Error("VideoCtx missing");
   return c;
 };
 
-const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+export const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 
 /** Frame size helpers. u scales type so 1080 px on the short side is 1. */
 export const useFrameInfo = () => {
@@ -35,7 +36,7 @@ export const useFrameInfo = () => {
   return { width, height, portrait, wide, u, pad };
 };
 
-const SafeArea: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => {
+export const SafeArea: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => {
   const { pad } = useFrameInfo();
   return (
     <AbsoluteFill style={{ padding: `${pad.top}px ${pad.side}px ${pad.bottom}px`, ...style }}>
@@ -44,16 +45,31 @@ const SafeArea: React.FC<{ children: React.ReactNode; style?: React.CSSPropertie
   );
 };
 
-const useEnterAt = (delay: number, len = 16) => {
+export const useEnterAt = (delay: number, len = 16) => {
   const frame = useCurrentFrame();
   return interpolate(frame - delay, [0, len], [0, 1], { ...clamp, easing: ease });
 };
 
 // ---------------------------------------------------------------------------
 // Type and cards
+
+/** Extruded 3D, neon glow or outlined headlines. */
+export const titleEffectCss = (fx: ResolvedStyle["titleEffect"], brand: Brand, size: number): React.CSSProperties => {
+  const d = Math.max(1, Math.round(size / 40));
+  switch (fx) {
+    case "extrude":
+      return { textShadow: Array.from({ length: 6 }, (_, i) => `${(i + 1) * d}px ${(i + 1) * d}px 0 ${i < 5 ? brand.accent : "#00000066"}`).join(", ") };
+    case "glow":
+      return { textShadow: `0 0 ${size * 0.12}px ${brand.primary}cc, 0 0 ${size * 0.35}px ${brand.primary}66` };
+    case "outline":
+      return { WebkitTextStroke: `${Math.max(2, size / 40)}px ${brand.text}`, color: "transparent" };
+    default:
+      return {};
+  }
+};
 // ---------------------------------------------------------------------------
 
-const Heading: React.FC<{ text: string; size: number; delay?: number; align?: "left" | "center"; gradientText?: boolean }> = ({
+export const Heading: React.FC<{ text: string; size: number; delay?: number; align?: "left" | "center"; gradientText?: boolean }> = ({
   text,
   size,
   delay = 0,
@@ -72,26 +88,28 @@ const Heading: React.FC<{ text: string; size: number; delay?: number; align?: "l
     textAlign: align,
     position: "relative",
   };
-  if (gradientText && style.text !== "highlight" && style.text !== "typewriter") {
+  const fx = style.titleEffect;
+  if (gradientText && fx === "gradient" && style.text !== "highlight" && style.text !== "typewriter" && style.text !== "glitch") {
     css.backgroundImage = gradient(brand, 100);
     css.WebkitBackgroundClip = "text";
     css.backgroundClip = "text";
     css.color = "transparent";
   }
+  Object.assign(css, titleEffectCss(fx, brand, size));
   return <AnimatedText text={text} motion={style.text} delay={delay} style={css} accent={style.text === "highlight" ? `${brand.primary}88` : brand.primary} />;
 };
 
-const Body: React.FC<{ text: string; size: number; delay?: number; align?: "left" | "center"; color?: string }> = ({ text, size, delay = 10, align = "left", color }) => {
+export const Body: React.FC<{ text: string; size: number; delay?: number; align?: "left" | "center"; color?: string }> = ({ text, size, delay = 10, align = "left", color }) => {
   const { brand } = useCtx();
   const p = useEnterAt(delay, 18);
   return (
-    <div style={{ fontSize: size, lineHeight: 1.35, color: color ?? `${brand.text}d0`, fontWeight: 500, textAlign: align, opacity: p, transform: `translateY(${(1 - p) * 20}px)` }}>
+    <div style={{ fontSize: size, lineHeight: 1.35, color: color ?? `${brand.text}d0`, fontWeight: 500, textAlign: align, opacity: p, transform: `translateY(${(1 - p) * 20}px) scale(${0.97 + p * 0.03})`, transformOrigin: align === "center" ? "50% 50%" : "0 50%" }}>
       {text}
     </div>
   );
 };
 
-const Card: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => {
+export const Card: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => {
   const { style: st, brand } = useCtx();
   const { u } = useFrameInfo();
   const looks: Record<ResolvedStyle["card"], React.CSSProperties> = {
@@ -137,7 +155,7 @@ const formatFigure = (f: NonNullable<ReturnType<typeof parseFigure>>, x: number)
 };
 
 /** Counts from 0 up to the figure, then shows the source text exactly. */
-const Counter: React.FC<{ value: string; delay: number; len?: number }> = ({ value, delay, len = 40 }) => {
+export const Counter: React.FC<{ value: string; delay: number; len?: number }> = ({ value, delay, len = 40 }) => {
   const frame = useCurrentFrame();
   const f = parseFigure(value);
   if (!f) return <>{value}</>;
@@ -210,6 +228,8 @@ const cameraTransform = (camera: Camera, p: number) => {
       return `rotateX(${18 - p * 14}deg) rotateY(${-14 + p * 10}deg) scale(${0.9 + p * 0.1})`;
     case "orbit":
       return `rotateY(${-22 + p * 44}deg) scale(0.92)`;
+    case "parallax":
+      return `translate3d(${(0.5 - p) * 6}%, ${(0.5 - p) * 2}%, ${p * 80}px)`;
     default:
       return "none";
   }
@@ -226,14 +246,21 @@ const ScreenshotScene: React.FC<{ scene: Scene; length: number }> = ({ scene, le
   const src = resolveAsset(scene.image, props.assetBase);
   const imgW = portrait ? width * 0.84 : width * 0.56;
   const imgH = portrait ? height * 0.36 : height * 0.62;
+  const device = scene.device ?? "none";
+  const phone = device === "phone";
+  const w = phone ? Math.min(imgW, imgH * 0.5) : imgW;
+  const hgt = phone ? Math.min(imgH * 1.25, w * 2.05) : imgH;
+  const inner = src ? (
+    <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top center" }} />
+  ) : (
+    <MockWindow brand={brand} label={scene.caption} width={w} height={hgt} />
+  );
   const shot = (
     <div style={{ perspective: 1800 * u, opacity: enter }}>
-      <div style={{ width: imgW, height: imgH, borderRadius: 24 * u, overflow: "hidden", transform: cameraTransform(camera, p), transformStyle: "preserve-3d", boxShadow: `0 ${60 * u}px ${120 * u}px #00000088, 0 0 0 1px ${brand.text}22` }}>
-        {src ? (
-          <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top center" }} />
-        ) : (
-          <MockWindow brand={brand} label={scene.caption} width={imgW} height={imgH} />
-        )}
+      <div style={{ transform: cameraTransform(camera, p), transformStyle: "preserve-3d" }}>
+        <DeviceFrame device={device} width={w} height={hgt} u={u} brand={brand} label={scene.caption}>
+          {inner}
+        </DeviceFrame>
       </div>
     </div>
   );
@@ -254,6 +281,58 @@ const ScreenshotScene: React.FC<{ scene: Scene; length: number }> = ({ scene, le
       </div>
     </SafeArea>
   );
+};
+
+/** Browser window, laptop or phone around a screenshot. */
+const DeviceFrame: React.FC<{ device: string; width: number; height: number; u: number; brand: Brand; label?: string; children: React.ReactNode }> = ({
+  device,
+  width,
+  height,
+  u,
+  brand,
+  label,
+  children,
+}) => {
+  const shadow = `0 ${60 * u}px ${120 * u}px #00000088`;
+  if (device === "phone") {
+    const bez = 16 * u;
+    return (
+      <div style={{ width, height, borderRadius: 54 * u, background: "#0b0b0f", padding: bez, boxShadow: `${shadow}, inset 0 0 0 ${2 * u}px #ffffff22` }}>
+        <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 40 * u, overflow: "hidden", background: brand.background }}>
+          {children}
+          <div style={{ position: "absolute", top: 12 * u, left: "50%", transform: "translateX(-50%)", width: "30%", height: 30 * u, borderRadius: 20 * u, background: "#0b0b0f" }} />
+        </div>
+      </div>
+    );
+  }
+  if (device === "laptop") {
+    const screenH = height * 0.9;
+    return (
+      <div style={{ width, height, display: "flex", flexDirection: "column", alignItems: "center", filter: `drop-shadow(0 ${40 * u}px ${60 * u}px #00000077)` }}>
+        <div style={{ width: width * 0.9, height: screenH, background: "#111", borderRadius: `${18 * u}px ${18 * u}px 0 0`, padding: 14 * u }}>
+          <div style={{ width: "100%", height: "100%", overflow: "hidden", borderRadius: 4 * u }}>{children}</div>
+        </div>
+        <div style={{ width, height: height - screenH, background: "linear-gradient(180deg, #c9ccd6, #8d909a)", borderRadius: `0 0 ${24 * u}px ${24 * u}px` }} />
+      </div>
+    );
+  }
+  if (device === "browser") {
+    const bar = 46 * u;
+    return (
+      <div style={{ width, height, borderRadius: 18 * u, overflow: "hidden", background: "#16182a", boxShadow: `${shadow}, 0 0 0 1px ${brand.text}22` }}>
+        <div style={{ height: bar, display: "flex", alignItems: "center", gap: 10 * u, padding: `0 ${18 * u}px`, background: "#1f2238" }}>
+          {["#ff5f57", "#febc2e", "#28c840"].map((c) => (
+            <div key={c} style={{ width: 13 * u, height: 13 * u, borderRadius: 7 * u, background: c }} />
+          ))}
+          <div style={{ marginLeft: 18 * u, flex: 1, height: 26 * u, borderRadius: 13 * u, background: "#ffffff12", color: "#ffffff88", fontSize: 15 * u, display: "flex", alignItems: "center", paddingLeft: 14 * u }}>
+            {label ?? ""}
+          </div>
+        </div>
+        <div style={{ width: "100%", height: height - bar, overflow: "hidden" }}>{children}</div>
+      </div>
+    );
+  }
+  return <div style={{ width, height, borderRadius: 24 * u, overflow: "hidden", boxShadow: `${shadow}, 0 0 0 1px ${brand.text}22` }}>{children}</div>;
 };
 
 const StatScene: React.FC<{ scene: Scene }> = ({ scene }) => {
@@ -277,6 +356,84 @@ const StatScene: React.FC<{ scene: Scene }> = ({ scene }) => {
   );
 };
 
+const LineChart: React.FC<{ items: { label: string; value: string }[]; nums: number[]; u: number; portrait: boolean }> = ({ items, nums, u, portrait }) => {
+  const { brand } = useCtx();
+  const frame = useCurrentFrame();
+  const W = (portrait ? 860 : 1300) * u;
+  const H = (portrait ? 620 : 460) * u;
+  const max = Math.max(1, ...nums);
+  const min = Math.min(0, ...nums);
+  const pts = nums.map((n, i) => ({ x: (i / Math.max(1, nums.length - 1)) * (W - 80 * u) + 40 * u, y: H - 60 * u - ((n - min) / (max - min || 1)) * (H - 120 * u) }));
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const len = pts.reduce((a, p, i) => (i ? a + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0);
+  const draw = interpolate(frame - 12, [0, 45], [0, 1], { ...clamp, easing: ease });
+  return (
+    <svg width={W} height={H}>
+      <defs>
+        <linearGradient id="lc" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor={brand.primary} />
+          <stop offset="1" stopColor={brand.accent} />
+        </linearGradient>
+      </defs>
+      <path d={path} fill="none" stroke="url(#lc)" strokeWidth={8 * u} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={len} strokeDashoffset={len * (1 - draw)} />
+      {pts.map((p, i) => {
+        const on = draw >= i / Math.max(1, pts.length - 1) - 0.001;
+        return (
+          <g key={i} opacity={on ? 1 : 0}>
+            <circle cx={p.x} cy={p.y} r={11 * u} fill={brand.background} stroke={brand.primary} strokeWidth={5 * u} />
+            <text x={p.x} y={p.y - 26 * u} textAnchor="middle" fill={brand.text} fontSize={28 * u} fontWeight={800}>
+              {items[i].value}
+            </text>
+            <text x={p.x} y={H - 14 * u} textAnchor="middle" fill={`${brand.text}aa`} fontSize={24 * u}>
+              {items[i].label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+const Donut: React.FC<{ items: { label: string; value: string }[]; nums: number[]; u: number }> = ({ items, nums, u }) => {
+  const { brand } = useCtx();
+  const frame = useCurrentFrame();
+  const colours = [brand.primary, brand.accent, `${brand.text}cc`, `${brand.primary}88`, `${brand.accent}88`, `${brand.text}55`];
+  // A single percentage is drawn as a progress ring; several values as shares of their total.
+  const single = items.length === 1 && /%/.test(items[0].value);
+  const total = single ? 100 : nums.reduce((a, b) => a + Math.abs(b), 0) || 1;
+  const R = 190 * u;
+  const C = 2 * Math.PI * R;
+  const grow = interpolate(frame - 10, [0, 40], [0, 1], { ...clamp, easing: ease });
+  let acc = 0;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 60 * u, flexWrap: "wrap", justifyContent: "center" }}>
+      <svg width={R * 2 + 60 * u} height={R * 2 + 60 * u} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={R + 30 * u} cy={R + 30 * u} r={R} fill="none" stroke={`${brand.text}14`} strokeWidth={46 * u} />
+        {nums.map((n, i) => {
+          const share = (Math.abs(n) / total) * grow;
+          const el = (
+            <circle key={i} cx={R + 30 * u} cy={R + 30 * u} r={R} fill="none" stroke={colours[i % colours.length]} strokeWidth={46 * u}
+              strokeDasharray={`${C * share} ${C}`} strokeDashoffset={-C * acc} strokeLinecap={single ? "round" : "butt"} />
+          );
+          acc += share;
+          return el;
+        })}
+      </svg>
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 * u }}>
+        {items.map((it, i) => (
+          <div key={i} style={{ display: "flex", alignItems: "center", gap: 16 * u, fontSize: 34 * u, color: brand.text, fontWeight: 600 }}>
+            <div style={{ width: 22 * u, height: 22 * u, borderRadius: 6 * u, background: colours[i % colours.length] }} />
+            <span style={{ fontWeight: 900 }}>
+              <Counter value={it.value} delay={10} len={40} />
+            </span>
+            <span style={{ color: `${brand.text}bb` }}>{it.label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const ChartScene: React.FC<{ scene: Scene }> = ({ scene }) => {
   const { brand } = useCtx();
   const { u, portrait } = useFrameInfo();
@@ -284,6 +441,17 @@ const ChartScene: React.FC<{ scene: Scene }> = ({ scene }) => {
   const items = (scene.chart?.items ?? []).slice(0, 6);
   const nums = items.map((it) => parseFigure(it.value)?.value ?? 0);
   const max = Math.max(1, ...nums.map(Math.abs));
+  const type = scene.chart?.type ?? "bar";
+  if (type === "line" || type === "donut") {
+    return (
+      <SafeArea style={{ alignItems: "center" }}>
+        <div style={{ margin: "auto 0", width: "100%", display: "flex", flexDirection: "column", gap: 44 * u, alignItems: "center" }}>
+          <Heading text={scene.headline} size={(portrait ? 84 : 76) * u} align="center" />
+          {type === "line" ? <LineChart items={items} nums={nums} u={u} portrait={portrait} /> : <Donut items={items} nums={nums} u={u} />}
+        </div>
+      </SafeArea>
+    );
+  }
   return (
     <SafeArea style={{ alignItems: "center" }}>
       <div style={{ margin: "auto 0", width: "100%", display: "flex", flexDirection: "column", gap: 44 * u }}>
@@ -474,6 +642,20 @@ export const SceneView: React.FC<{ scene: Scene; layout: Exclude<Layout, "auto">
       return <LottieScene scene={scene} />;
     case "changes":
       return <ChangesScene scene={scene} />;
+    case "terminal":
+      return <TerminalScene scene={scene} length={length} />;
+    case "code":
+      return <CodeScene scene={scene} length={length} />;
+    case "kinetic":
+      return <KineticScene scene={scene} length={length} />;
+    case "video":
+      return <VideoScene scene={scene} length={length} />;
+    case "audiogram":
+      return <AudiogramScene scene={scene} />;
+    case "logo":
+      return <LogoScene scene={scene} />;
+    case "lowerthird":
+      return <LowerThirdScene scene={scene} length={length} />;
     default:
       return <HeadlineScene scene={scene} />;
   }

@@ -28,9 +28,9 @@ components:
       additionalProperties: false
       properties:
         preset: { type: string, enum: [fortnix, minimal, bold, neon, editorial, sunset] }
-        transition: { type: string, enum: [none, fade, slide, wipe, flip, cube, clock, iris, push, zoom] }
-        text: { type: string, enum: [fade, rise, typewriter, blur, pop, cascade, highlight] }
-        background: { type: string, enum: [aurora, particles, waves, grid, solid, image] }
+        transition: { type: string, enum: [none, fade, slide, wipe, flip, cube, clock, iris, push, zoom, glitch] }
+        text: { type: string, enum: [fade, rise, typewriter, blur, pop, cascade, highlight, wave, bounce, glitch] }
+        background: { type: string, enum: [aurora, mesh, particles, waves, grid, dots, solid, image, transparent] }
         backgroundImage: { type: string, description: '"asset:FILE" or an https URL' }
         card: { type: string, enum: [glass, solid, outline, none] }
         pace: { type: string, enum: [relaxed, normal, snappy] }
@@ -38,9 +38,22 @@ components:
         uppercase: { type: boolean }
         progressBar: { type: boolean }
         watermark: { type: boolean }
+        grade: { type: string, enum: [none, filmic, warm, cool, mono, vivid] }
+        lightLeaks: { type: boolean }
+        grain: { type: number, minimum: 0, maximum: 1 }
+        vignette: { type: number, minimum: 0, maximum: 1 }
+        camera: { type: string, enum: [static, drift, push], description: Slow camera move over every scene }
+        titleEffect: { type: string, enum: [none, gradient, extrude, glow, outline] }
+        captions: { type: boolean, description: Word-by-word captions of the voice-over }
+        beatSync: { type: boolean, description: Cut scenes on the beat of the music }
+    Output:
+      type: string
+      enum: [mp4, webm, prores, gif]
+      default: mp4
+      description: "mp4 is H.264 (CRF 17). webm (VP9) and prores (ProRes 4444 .mov) keep transparency; use them with background transparent. Only mp4 can be published."
     Kind:
       type: string
-      enum: [flythrough, reel, spotlight, release, promo, howto, stats, quote]
+      enum: [flythrough, reel, spotlight, release, promo, howto, stats, quote, demo, logo, lowerthird, audiogram]
     Format:
       type: string
       enum: [landscape, portrait, square, feed]
@@ -130,6 +143,7 @@ paths:
                 brief: { type: string }
                 format: { $ref: "#/components/schemas/Format" }
                 style: { $ref: "#/components/schemas/Style" }
+                output: { $ref: "#/components/schemas/Output" }
                 autoApprove: { type: boolean, default: false }
                 publish: { type: array, items: { $ref: "#/components/schemas/PublishRequest" } }
                 callbackUrl: { type: string, description: Receives every event for this video, signed with the callback secret }
@@ -152,6 +166,36 @@ paths:
             schema: { type: object, properties: { render: { type: boolean, description: Start the render too } } }
       responses:
         "200": { description: Approved }
+  /api/v1/videos/{id}/storyboard:
+    post:
+      summary: Render one frame from each part, then have Claude check them
+      description: |
+        Renders a JPEG from the middle of the cover, every scene and the end card, then (with an
+        Anthropic API key) asks Claude to look at them for text outside the safe area, overlaps, low
+        contrast, empty frames and repeated layouts. Read `storyboard` and `visualCheck` on the video.
+        Frames are at GET /api/videos/{id}/storyboard/{file}.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Video" } } } }
+  /api/v1/videos/{id}/fix:
+    post:
+      summary: Plan again to fix the problems the visual check found
+      description: Keeps the same facts; the new plan goes through the guardrail and the second check again.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202": { description: Planning started }
+        "400": { description: No visual problems to fix, or no Claude backend }
+  /api/v1/videos/{id}/voiceover:
+    post:
+      summary: Generate the narration for scenes with voice-over text
+      description: |
+        Uses the owner's ElevenLabs key (Settings or ELEVENLABS_API_KEY). Each scene's checked
+        `voiceover` line is spoken and word timings are saved for captions (style.captions).
+        Approve and render again to hear it.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202": { description: Started }
+        "400": { description: No key set, or no scene has voice-over text }
   /api/v1/videos/{id}/publish:
     post:
       summary: Post a rendered video
@@ -167,7 +211,7 @@ paths:
                 accountIds: { type: array, items: { type: string } }
                 caption: { type: string }
       responses:
-        "202": { description: Publishing started; watch posts[] or the video.published event }
+        "202": { description: "Publishing started; watch posts[] or the video.published event" }
         "400": { description: Not rendered, unknown account, or a caption claim the sources do not support }
   /api/v1/accounts:
     get:

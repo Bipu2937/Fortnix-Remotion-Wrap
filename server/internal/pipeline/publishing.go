@@ -54,6 +54,9 @@ func (r *Runner) Publish(videoID string, reqs []store.PublishRequest) (*store.Vi
 	if v.Status != store.StatusRendered || !v.HasFile {
 		return nil, errors.New("only a rendered video can be published")
 	}
+	if v.Output != "" && v.Output != "mp4" {
+		return nil, errors.New("social platforms take MP4; render this video as MP4 to publish it")
+	}
 	if len(reqs) == 0 {
 		return nil, errors.New("choose at least one account")
 	}

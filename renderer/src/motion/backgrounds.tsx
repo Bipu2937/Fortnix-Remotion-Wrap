@@ -84,10 +84,55 @@ const Waves: React.FC<{ brand: Brand }> = ({ brand }) => {
   );
 };
 
+/** Slowly drifting gradient mesh: four soft colour fields that move independently. */
+const Mesh: React.FC<{ brand: Brand }> = ({ brand }) => {
+  const frame = useCurrentFrame();
+  const pt = (seed: string, sx: number, sy: number) => ({
+    x: 50 + noise2D(seed + "x", frame / 300, 0) * sx,
+    y: 50 + noise2D(seed + "y", 0, frame / 300) * sy,
+  });
+  const p1 = pt("a", 45, 40);
+  const p2 = pt("b", 45, 40);
+  const p3 = pt("c", 40, 45);
+  return (
+    <AbsoluteFill
+      style={{
+        filter: "blur(40px)",
+        background: `radial-gradient(circle at ${p1.x}% ${p1.y}%, ${brand.primary}55, transparent 42%),
+                     radial-gradient(circle at ${p2.x}% ${p2.y}%, ${brand.accent}5a, transparent 45%),
+                     radial-gradient(circle at ${p3.x}% ${p3.y}%, ${brand.primary}2e, transparent 40%)`,
+      }}
+    />
+  );
+};
+
+/** Dot grid whose dots swell in a travelling wave. */
+const Dots: React.FC<{ brand: Brand }> = ({ brand }) => {
+  const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const gap = Math.round(Math.min(width, height) / 22);
+  const cols = Math.ceil(width / gap) + 1;
+  const rows = Math.ceil(height / gap) + 1;
+  const dots: React.ReactNode[] = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const d = Math.sqrt((x - cols / 2) ** 2 + (y - rows / 2) ** 2);
+      const r = 1.2 + (Math.sin(d / 2.2 - frame / 12) + 1) * 1.6;
+      dots.push(<circle key={`${x}-${y}`} cx={x * gap} cy={y * gap} r={r} fill={(x + y) % 7 === 0 ? brand.accent : brand.primary} opacity={0.22} />);
+    }
+  }
+  return (
+    <AbsoluteFill style={{ maskImage: "radial-gradient(ellipse at center, black 30%, transparent 78%)", WebkitMaskImage: "radial-gradient(ellipse at center, black 30%, transparent 78%)" }}>
+      <svg width={width} height={height}>{dots}</svg>
+    </AbsoluteFill>
+  );
+};
+
 /** The full-frame background for a style. */
 export const StyleBackground: React.FC<{ brand: Brand; style: ResolvedStyle; assetBase?: string }> = ({ brand, style, assetBase }) => {
   const img = style.background === "image" ? resolveAsset(style.backgroundImage, assetBase) : undefined;
   const frame = useCurrentFrame();
+  if (style.background === "transparent") return null;
   return (
     <AbsoluteFill style={{ backgroundColor: brand.background, overflow: "hidden" }}>
       {img ? (
@@ -97,6 +142,13 @@ export const StyleBackground: React.FC<{ brand: Brand; style: ResolvedStyle; ass
         </>
       ) : null}
       {style.background === "aurora" ? <Aurora brand={brand} /> : null}
+      {style.background === "mesh" ? <Mesh brand={brand} /> : null}
+      {style.background === "dots" ? (
+        <>
+          <Aurora brand={brand} />
+          <Dots brand={brand} />
+        </>
+      ) : null}
       {style.background === "grid" ? (
         <>
           <Aurora brand={brand} />

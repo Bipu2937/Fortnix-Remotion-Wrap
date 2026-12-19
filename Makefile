@@ -27,7 +27,7 @@ test:
 
 check: test
 	cd cli && ./target/release/fnx guard --plan ../examples/rosterly/plan.reel.json \
-		--corpus ../examples/rosterly/website.md ../examples/rosterly/CHANGELOG.md
+		--corpus ../examples/rosterly/website.md ../examples/rosterly/CHANGELOG.md ../examples/rosterly/docs.md
 
 # Renders the example reel to out/rosterly-reel.mp4 with no server.
 sample: renderer cli
@@ -37,17 +37,22 @@ sample: renderer cli
 		--out out/rosterly-reel.mp4
 
 # Six stills from every example plan (each a different kind, size and style),
-# plus three full videos.
+# a storyboard, three full videos, a transparent lower third (WebM) and an audiogram.
+EX = examples/rosterly
+CORPUS = $(EX)/website.md $(EX)/CHANGELOG.md $(EX)/docs.md
 samples: renderer cli
-	mkdir -p out/stills
-	for p in examples/rosterly/plan.*.json; do \
-		node renderer/scripts/render.mjs --plan $$p --stills out/stills --scale 0.5 || exit 1; \
+	mkdir -p out/stills out/storyboard
+	for p in $(EX)/plan.*.json; do \
+		./cli/target/release/fnx guard --plan $$p --corpus $(CORPUS) || exit 1; \
+		node renderer/scripts/render.mjs --plan $$p --assets $(EX)/assets --stills out/stills --scale 0.5 || exit 1; \
 	done
+	node renderer/scripts/render.mjs --plan $(EX)/plan.launch.json --assets $(EX)/assets --storyboard out/storyboard
 	for k in promo stats release; do \
-		./cli/target/release/fnx render-local --plan examples/rosterly/plan.$$k.json \
-			--corpus examples/rosterly/website.md examples/rosterly/CHANGELOG.md \
-			--out out/rosterly-$$k.mp4 || exit 1; \
+		./cli/target/release/fnx render-local --plan $(EX)/plan.$$k.json \
+			--corpus $(CORPUS) --out out/rosterly-$$k.mp4 || exit 1; \
 	done
+	node renderer/scripts/render.mjs --plan $(EX)/plan.lowerthird.json --output webm --out out/rosterly-lowerthird.webm
+	node renderer/scripts/render.mjs --plan $(EX)/plan.audiogram.json --assets $(EX)/assets --out out/rosterly-audiogram.mp4
 
 clean:
 	rm -rf cli/target renderer/.bundle server/fortnix-wrap out

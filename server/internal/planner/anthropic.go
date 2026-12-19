@@ -3,6 +3,7 @@ package planner
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,21 @@ type Anthropic struct {
 func (a *Anthropic) Name() string { return "anthropic:" + a.Model }
 
 func (a *Anthropic) Complete(ctx context.Context, system, user string) (string, error) {
+	return a.send(ctx, system, user)
+}
+
+// CompleteWithImages sends JPEG images with the text, for the visual check.
+func (a *Anthropic) CompleteWithImages(ctx context.Context, system, user string, jpegs [][]byte) (string, error) {
+	content := []map[string]any{}
+	for _, img := range jpegs {
+		content = append(content, map[string]any{"type": "image", "source": map[string]any{
+			"type": "base64", "media_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(img)}})
+	}
+	content = append(content, map[string]any{"type": "text", "text": user})
+	return a.send(ctx, system, content)
+}
+
+func (a *Anthropic) send(ctx context.Context, system string, content any) (string, error) {
 	if a.APIKey == "" {
 		return "", fmt.Errorf("no Anthropic API key: set ANTHROPIC_API_KEY in .env or add it in Settings")
 	}
@@ -32,7 +48,7 @@ func (a *Anthropic) Complete(ctx context.Context, system, user string) (string, 
 		"model":      a.Model,
 		"max_tokens": 4096,
 		"system":     system,
-		"messages":   []map[string]any{{"role": "user", "content": user}},
+		"messages":   []map[string]any{{"role": "user", "content": content}},
 	})
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()

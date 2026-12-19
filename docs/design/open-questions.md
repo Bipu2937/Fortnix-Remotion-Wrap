@@ -74,3 +74,9 @@ once made.
 | 2026-12-18 | Automation: API keys, a one-call `/api/v1/videos` endpoint, signed webhooks with retries, and a GitHub release trigger, so the app fits n8n, Zapier and Make (question 16). |
 | 2026-12-18 | Publishing uses each owner's own platform apps and sign-ins: Facebook Pages, Instagram Reels, YouTube and TikTok directly, everything else through a webhook to an automation tool. Posts wait for the owner unless they turn on auto-publish (question 5). |
 | 2026-12-18 | Social captions go through the same guardrail as the video. Tokens are encrypted at rest; a public address requires the admin token. |
+| 2026-12-19 | Craft rules from motion-design practice are built into the templates, not left to the planner: eased entrances on 2 or 3 properties, staggered reveals, faster exits, a finishing stack (grade, light leaks, grain, vignette), a slow camera drift, safe areas. Four kinds added: developer demo, logo sting, lower third, audiogram. |
+| 2026-12-19 | Render, look, fix: a storyboard of one frame per part is rendered before the full video, Claude reviews the frames with vision, and a fix re-plans with that feedback through both claim checks again. |
+| 2026-12-19 | Voice-over is bring-your-own ElevenLabs. Narration is only used when its words match the scene's checked line exactly, so audio cannot say more than the guardrail allowed. |
+| 2026-12-19 | Output types: MP4 (H.264 CRF 17), WebM and ProRes 4444 with transparency, GIF. Only MP4 is published. |
+| 2026-12-19 | `fnx mcp` exposes the server to Claude Code, Claude Desktop and Cursor over MCP. Publishing through it is still only on the user's request. |
+| 2026-12-19 | Not built: bridges to desktop apps (After Effects, Blender, DaVinci Resolve), paid avatar and lip-sync services, other engines (Manim, Motion Canvas, Theatre.js, Rive), 3D and maps. See docs/motion-coverage.md. |

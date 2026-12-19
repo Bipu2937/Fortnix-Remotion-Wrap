@@ -1,12 +1,14 @@
 import React from "react";
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { TransitionSeries, linearTiming } from "@remotion/transitions";
 import type { VideoProps } from "./types";
 import { buildTimeline } from "./timeline";
 import { presentationFor } from "./motion/transitions";
 import { StyleBackground } from "./motion/backgrounds";
 import { Cover, EndCard, SceneView, VideoCtx } from "./layouts";
-import { Logo, Soundtrack, gradient } from "./kit";
+import { Captions, SceneMotion } from "./scenes2";
+import { GradeTint, Grain, LightLeaks, Vignette, gradeFilter } from "./motion/atmosphere";
+import { Logo, Soundtrack, gradient, resolveAsset } from "./kit";
 import { withDefaults } from "./theme";
 
 const Overlays: React.FC<{ props: VideoProps; coverEnd: number; endStart: number; total: number; progressBar: boolean; watermark: boolean }> = ({
@@ -53,22 +55,40 @@ export const Story: React.FC<VideoProps> = (raw) => {
       }
     }
     const body =
-      seg.type === "cover" ? <Cover length={seg.length} /> : seg.type === "end" ? <EndCard /> : <SceneView scene={seg.scene} layout={seg.layout} length={seg.length} />;
+      seg.type === "cover" ? (
+        <Cover length={seg.length} />
+      ) : seg.type === "end" ? (
+        <EndCard />
+      ) : seg.layout === "lowerthird" || seg.layout === "logo" || seg.layout === "kinetic" ? (
+        <SceneView scene={seg.scene} layout={seg.layout} length={seg.length} />
+      ) : (
+        <SceneMotion length={seg.length} drift={style.camera} index={seg.index}>
+          <SceneView scene={seg.scene} layout={seg.layout} length={seg.length} />
+        </SceneMotion>
+      );
     children.push(
       <TransitionSeries.Sequence key={`s${i}`} durationInFrames={seg.length}>
-        <AbsoluteFill style={{ fontFamily: brand.fontFamily, color: brand.text }}>
+        <AbsoluteFill style={{ fontFamily: brand.fontFamily, color: brand.text, filter: gradeFilter(style.grade) }}>
           <StyleBackground brand={brand} style={style} assetBase={props.assetBase} />
           {body}
         </AbsoluteFill>
+        {seg.type === "scene" && seg.scene.narration?.audio ? <Audio src={resolveAsset(seg.scene.narration.audio, props.assetBase) ?? ""} /> : null}
+        {seg.type === "scene" && style.captions ? <Captions scene={seg.scene} length={seg.length - t} /> : null}
       </TransitionSeries.Sequence>,
     );
   });
-  const coverEnd = tl.segments[0].length - t;
-  const endStart = tl.total - tl.segments[tl.segments.length - 1].length;
+  const bare = tl.segments[0].type !== "cover";
+  const coverEnd = bare ? 0 : tl.segments[0].length - t;
+  const endStart = bare ? tl.total : tl.total - tl.segments[tl.segments.length - 1].length;
+  const transparent = style.background === "transparent";
   return (
     <VideoCtx.Provider value={{ props, style, brand }}>
-      <AbsoluteFill style={{ backgroundColor: brand.background }}>
+      <AbsoluteFill style={{ backgroundColor: transparent ? undefined : brand.background }}>
         <TransitionSeries>{children}</TransitionSeries>
+        <GradeTint grade={style.grade} />
+        {style.lightLeaks ? <LightLeaks brand={brand} /> : null}
+        <Grain amount={style.grain} />
+        <Vignette amount={style.vignette} />
         <Overlays props={props} coverEnd={coverEnd} endStart={endStart} total={tl.total} progressBar={style.progressBar} watermark={style.watermark} />
         <Soundtrack props={props} />
       </AbsoluteFill>

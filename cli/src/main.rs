@@ -139,6 +139,12 @@ enum Cmd {
         #[arg(long)]
         wait: bool,
     },
+    /// Render one frame from each part and have Claude look for visual problems.
+    Storyboard { video: String },
+    /// Plan the video again to fix the problems the visual check found.
+    Fix { video: String },
+    /// Generate narration for scenes with voice-over text (needs an ElevenLabs key in Settings).
+    Voiceover { video: String },
     /// Download a rendered video.
     Download {
         video: String,
@@ -147,6 +153,8 @@ enum Cmd {
     },
     /// List the accounts you can publish to.
     Accounts,
+    /// Run as an MCP server on stdio, for Claude Code, Claude Desktop, Cursor and other MCP clients.
+    Mcp,
     /// Publish a rendered video to one or more accounts.
     Publish {
         video: String,
@@ -384,6 +392,7 @@ fn run(cli: Cli) -> Result<()> {
                 show_video(&v, cli.json);
             }
         }
+        Cmd::Mcp => fnx::mcp::serve(&c)?,
         Cmd::Accounts => {
             let v = c.get("/api/v1/accounts")?;
             if cli.json {
@@ -431,6 +440,26 @@ fn run(cli: Cli) -> Result<()> {
             )?;
             show_video(&v, cli.json);
         }
+        Cmd::Storyboard { video } => show_video(
+            &c.send(
+                "POST",
+                &format!("/api/videos/{video}/storyboard"),
+                &json!({}),
+            )?,
+            cli.json,
+        ),
+        Cmd::Fix { video } => show_video(
+            &c.send("POST", &format!("/api/videos/{video}/fix"), &json!({}))?,
+            cli.json,
+        ),
+        Cmd::Voiceover { video } => show_video(
+            &c.send(
+                "POST",
+                &format!("/api/videos/{video}/voiceover"),
+                &json!({}),
+            )?,
+            cli.json,
+        ),
         Cmd::Approve { video } => show_video(
             &c.send("POST", &format!("/api/videos/{video}/approve"), &json!({}))?,
             cli.json,
@@ -499,6 +528,37 @@ fn show_video(v: &Value, raw: bool) {
         for i in ai["issues"].as_array().into_iter().flatten() {
             println!("  - {}", i.as_str().unwrap_or(""));
         }
+    }
+    if let Some(sb) = v.get("storyboard").filter(|g| !g.is_null()) {
+        println!(
+            "storyboard: {} ({} frames){}",
+            s(sb, "status"),
+            sb["shots"].as_array().map(|a| a.len()).unwrap_or(0),
+            if s(sb, "error").is_empty() {
+                String::new()
+            } else {
+                format!(" {}", s(sb, "error"))
+            }
+        );
+    }
+    if let Some(vc) = v.get("visualCheck").filter(|g| !g.is_null()) {
+        let state = if vc["skipped"].as_bool().unwrap_or(false) {
+            "skipped"
+        } else if vc["ok"].as_bool().unwrap_or(false) {
+            "passed"
+        } else {
+            "found problems (fnx fix VIDEO re-plans them)"
+        };
+        println!("visual check: {state}");
+        if let Some(n) = vc["note"].as_str().filter(|n| !n.is_empty()) {
+            println!("  {n}");
+        }
+        for i in vc["issues"].as_array().into_iter().flatten() {
+            println!("  - {}: {}", s(i, "label"), s(i, "problem"));
+        }
+    }
+    if let Some(vo) = v.get("voiceOver").filter(|g| !g.is_null()) {
+        println!("voice-over: {} {}", s(vo, "status"), s(vo, "error"));
     }
     for p in v["posts"].as_array().into_iter().flatten() {
         println!(

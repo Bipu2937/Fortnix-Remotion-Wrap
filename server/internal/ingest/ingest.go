@@ -4,7 +4,10 @@
 package ingest
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -116,4 +119,33 @@ func FileToText(name string, data []byte) (string, error) {
 		_, s = HTMLToText(s)
 	}
 	return s, nil
+}
+
+// DotLottieJSON returns the first animation inside a .lottie (dotLottie) zip.
+func DotLottieJSON(data []byte) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, errors.New("not a valid .lottie file")
+	}
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, "animations/") && strings.HasSuffix(f.Name, ".json") {
+			if f.UncompressedSize64 > 20<<20 {
+				return nil, errors.New("the animation inside is too large")
+			}
+			rc, err := f.Open()
+			if err != nil {
+				return nil, err
+			}
+			defer rc.Close()
+			b, err := io.ReadAll(io.LimitReader(rc, 20<<20))
+			if err != nil {
+				return nil, err
+			}
+			if !json.Valid(b) {
+				return nil, errors.New("the animation inside is not valid JSON")
+			}
+			return b, nil
+		}
+	}
+	return nil, errors.New("no animation found inside the .lottie file")
 }

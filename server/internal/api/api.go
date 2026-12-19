@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -122,6 +123,10 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("DELETE /api/videos/{id}", s.deleteVideo)
 	api.HandleFunc("GET /api/videos/{id}/file", s.videoFile)
 	api.HandleFunc("GET /api/videos/{id}/thumb", s.videoThumb)
+	api.HandleFunc("GET /api/videos/{id}/storyboard/{file}", s.storyboardFile)
+	api.HandleFunc("POST /api/videos/{id}/storyboard", s.makeStoryboard)
+	api.HandleFunc("POST /api/videos/{id}/fix", s.fixVideo)
+	api.HandleFunc("POST /api/videos/{id}/voiceover", s.makeVoiceOver)
 	api.HandleFunc("POST /api/videos/{id}/publish", s.publishVideo)
 	api.HandleFunc("GET /api/videos/{id}/caption", s.defaultCaption)
 
@@ -146,6 +151,9 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/videos/{id}", s.v1GetVideo)
 	api.HandleFunc("POST /api/v1/videos/{id}/approve", s.v1Approve)
 	api.HandleFunc("POST /api/v1/videos/{id}/publish", s.publishVideo)
+	api.HandleFunc("POST /api/v1/videos/{id}/storyboard", s.makeStoryboard)
+	api.HandleFunc("POST /api/v1/videos/{id}/fix", s.fixVideo)
+	api.HandleFunc("POST /api/v1/videos/{id}/voiceover", s.makeVoiceOver)
 	api.HandleFunc("GET /api/v1/accounts", s.v1Accounts)
 	api.HandleFunc("POST /api/v1/hooks/github/{project}", s.githubHook)
 
@@ -214,6 +222,9 @@ type settingsView struct {
 	Disclosure   string `json:"disclosure"`
 	PublicURL    string `json:"publicUrl"`
 	TokenSet     bool   `json:"adminTokenSet"`
+	VoiceID      string `json:"voiceId"`
+	TTSModel     string `json:"ttsModel"`
+	VoiceKeySet  bool   `json:"elevenLabsKeySet"`
 	APIKeySet    bool   `json:"apiKeySet"`
 	APIKeySource string `json:"apiKeySource"` // settings, env, none
 	APIKeyHint   string `json:"apiKeyHint"`
@@ -233,7 +244,8 @@ func (s *Server) view() settingsView {
 		hint = k[:7] + "..." + k[len(k)-4:]
 	}
 	return settingsView{Backend: merged.Backend, Model: merged.Model, ClaudePath: merged.ClaudePath, Autopilot: merged.Autopilot,
-		Disclosure: merged.Disclosure, PublicURL: merged.PublicURL, TokenSet: s.token != "", APIKeySet: merged.AnthropicAPIKey != "", APIKeySource: src, APIKeyHint: hint}
+		Disclosure: merged.Disclosure, PublicURL: merged.PublicURL, TokenSet: s.token != "", VoiceID: merged.VoiceID, TTSModel: merged.TTSModel,
+		VoiceKeySet: merged.ElevenLabsAPIKey != "", APIKeySet: merged.AnthropicAPIKey != "", APIKeySource: src, APIKeyHint: hint}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.view()) }
@@ -246,6 +258,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		Autopilot   *bool   `json:"autopilot"`
 		Disclosure  *string `json:"disclosure"`
 		PublicURL   *string `json:"publicUrl"`
+		VoiceKey    *string `json:"elevenLabsApiKey"`
+		ClearVoice  bool    `json:"clearElevenLabsApiKey"`
+		VoiceID     *string `json:"voiceId"`
+		TTSModel    *string `json:"ttsModel"`
 		APIKey      *string `json:"apiKey"` // "" clears it
 		ClearAPIKey bool    `json:"clearApiKey"`
 	}
@@ -274,6 +290,18 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Disclosure != nil {
 		cur.Disclosure = strings.TrimSpace(*in.Disclosure)
+	}
+	if in.VoiceKey != nil && strings.TrimSpace(*in.VoiceKey) != "" {
+		cur.ElevenLabsAPIKey = strings.TrimSpace(*in.VoiceKey)
+	}
+	if in.ClearVoice {
+		cur.ElevenLabsAPIKey = ""
+	}
+	if in.VoiceID != nil {
+		cur.VoiceID = strings.TrimSpace(*in.VoiceID)
+	}
+	if in.TTSModel != nil {
+		cur.TTSModel = strings.TrimSpace(*in.TTSModel)
 	}
 	if in.PublicURL != nil {
 		u := strings.TrimRight(strings.TrimSpace(*in.PublicURL), "/")
@@ -524,6 +552,15 @@ func (s *Server) saveUpload(projectID, name string, data []byte) (added, error) 
 	if err != nil {
 		return added{}, err
 	}
+	// A dotLottie file is a zip; keep its first animation as a Lottie JSON asset.
+	if strings.EqualFold(filepath.Ext(safe), ".lottie") {
+		js, err := ingest.DotLottieJSON(data)
+		if err != nil {
+			return added{}, fmt.Errorf("%s: %w", safe, err)
+		}
+		safe = strings.TrimSuffix(safe, filepath.Ext(safe)) + ".lottie.json"
+		data = js
+	}
 	if ingest.IsText(safe) {
 		text, err := ingest.FileToText(safe, data)
 		if err != nil {
@@ -625,6 +662,7 @@ func (s *Server) createVideo(w http.ResponseWriter, r *http.Request) {
 		Brief  string         `json:"brief"`
 		Format string         `json:"format"`
 		Style  map[string]any `json:"style"`
+		Output string         `json:"output"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, 400, err.Error())
@@ -634,7 +672,11 @@ func (s *Server) createVideo(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	v, err := s.st.CreateVideo(r.PathValue("id"), store.NewVideo{Kind: in.Kind, Brief: strings.TrimSpace(in.Brief), Format: in.Format, Style: cleanStyle(in.Style), Origin: "web"})
+	if err := checkOutput(in.Output); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	v, err := s.st.CreateVideo(r.PathValue("id"), store.NewVideo{Kind: in.Kind, Brief: strings.TrimSpace(in.Brief), Format: in.Format, Style: cleanStyle(in.Style), Origin: "web", Output: in.Output})
 	if err != nil {
 		errCode(w, err)
 		return
@@ -674,6 +716,7 @@ func (s *Server) patchVideo(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Format *string         `json:"format"`
 		Style  *map[string]any `json:"style"`
+		Output *string         `json:"output"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, 400, err.Error())
@@ -690,7 +733,16 @@ func (s *Server) patchVideo(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
+	if in.Output != nil {
+		if err := checkOutput(*in.Output); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	}
 	v, err := s.st.UpdateVideo(r.PathValue("id"), func(v *store.Video) error {
+		if in.Output != nil {
+			v.Output = *in.Output
+		}
 		if v.Status == store.StatusQueued || v.Status == store.StatusRendering || v.Status == store.StatusPlanning {
 			return errors.New("video is busy")
 		}
@@ -790,7 +842,23 @@ func (s *Server) serveVideoFile(w http.ResponseWriter, r *http.Request, name, ct
 }
 
 func (s *Server) videoFile(w http.ResponseWriter, r *http.Request) {
-	s.serveVideoFile(w, r, "video.mp4", "video/mp4")
+	v, err := s.st.Video(r.PathValue("id"))
+	if err != nil {
+		errCode(w, err)
+		return
+	}
+	ext := store.OutputExt(v.Output)
+	ctype := map[string]string{".mp4": "video/mp4", ".webm": "video/webm", ".gif": "image/gif", ".mov": "video/quicktime"}[ext]
+	s.serveVideoFile(w, r, "video"+ext, ctype)
+}
+
+func (s *Server) storyboardFile(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(r.PathValue("file"))
+	if !strings.HasSuffix(name, ".jpg") {
+		fail(w, 404, "not found")
+		return
+	}
+	s.serveVideoFile(w, r, filepath.Join("storyboard", name), "image/jpeg")
 }
 
 func (s *Server) videoThumb(w http.ResponseWriter, r *http.Request) {

@@ -26,11 +26,13 @@ jobs:
         run: cd renderer && npm ci && npx tsc --noEmit && npx remotion browser ensure
       - name: Render the sample reel
         run: make sample
-      - name: Render every example style (stills) and three more videos
+      - name: Render every example (stills, storyboard, videos, transparent WebM)
         run: make samples
       - uses: actions/upload-artifact@v4
         with:
           name: rosterly-samples
           path: |
             out/*.mp4
+            out/*.webm
             out/stills/*.jpg
+            out/storyboard/*

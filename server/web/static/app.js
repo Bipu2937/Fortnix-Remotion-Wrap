@@ -12,6 +12,16 @@ const KINDS = {
   howto: { label: "How-to steps", ratio: "16:9", hint: "Your own numbered steps, animated one by one." },
   stats: { label: "Stats highlight", ratio: "1:1", hint: "Counters and bar charts, using only numbers your sources state." },
   quote: { label: "Customer quote", ratio: "1:1", hint: "Quotes copied word for word from your sources." },
+  demo: { label: "Developer demo", ratio: "16:9", hint: "Terminal sessions and code from your docs, typed out and highlighted." },
+  logo: { label: "Logo sting", ratio: "16:9", hint: "Two to four seconds of your logo and tagline, for intros and outros." },
+  lowerthird: { label: "Lower third", ratio: "16:9", hint: "A name-and-title bar on a transparent background, to lay over your own footage." },
+  audiogram: { label: "Audiogram", ratio: "1:1", hint: "Waveform bars that move with your audio, for podcasts and voice notes." },
+};
+const OUTPUTS = {
+  mp4: "MP4 (H.264, high quality)",
+  webm: "WebM with transparency",
+  prores: "ProRes 4444 .mov with transparency",
+  gif: "GIF",
 };
 const FORMATS = {
   landscape: "16:9 YouTube, LinkedIn, website",
@@ -28,14 +38,19 @@ const PRESETS = {
   sunset: "Sunset: waves, clock wipe, letters cascade",
 };
 const STYLE_CHOICES = {
-  transition: ["none", "fade", "slide", "wipe", "flip", "cube", "clock", "iris", "push", "zoom"],
-  text: ["fade", "rise", "typewriter", "blur", "pop", "cascade", "highlight"],
-  background: ["aurora", "particles", "waves", "grid", "solid", "image"],
+  transition: ["none", "fade", "slide", "wipe", "flip", "cube", "clock", "iris", "push", "zoom", "glitch"],
+  text: ["fade", "rise", "typewriter", "blur", "pop", "cascade", "highlight", "wave", "bounce", "glitch"],
+  background: ["aurora", "mesh", "particles", "waves", "grid", "dots", "solid", "image", "transparent"],
   card: ["glass", "solid", "outline", "none"],
   pace: ["relaxed", "normal", "snappy"],
+  grade: ["none", "filmic", "warm", "cool", "mono", "vivid"],
+  camera: ["static", "drift", "push"],
+  titleEffect: ["none", "gradient", "extrude", "glow", "outline"],
 };
-const LAYOUTS = ["auto", "headline", "feature", "screenshot", "stat", "chart", "quote", "steps", "lottie"];
-const CAMERAS = ["", "zoom", "pan", "tilt", "orbit", "none"];
+const STYLE_LABELS = { transition: "Transition", text: "Text motion", background: "Background", card: "Cards", pace: "Pace", grade: "Colour grade", camera: "Camera drift", titleEffect: "Headline effect" };
+const LAYOUTS = ["auto", "headline", "feature", "screenshot", "stat", "chart", "quote", "steps", "lottie", "terminal", "code", "kinetic", "video", "audiogram", "logo", "lowerthird"];
+const CAMERAS = ["", "zoom", "pan", "tilt", "orbit", "parallax", "none"];
+const DEVICES = ["", "browser", "laptop", "phone", "none"];
 const PLATFORM_LABEL = { facebook: "Facebook Page", instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", webhook: "Webhook" };
 const BUSY = new Set(["planning", "queued", "rendering"]);
 
@@ -371,14 +386,17 @@ async function viewProject(id) {
   });
   const brief = h("textarea", { style: "min-height:70px", placeholder: "Optional: what this video should focus on, for example the new rostering screen" });
   const look = styleControls(p.defaults?.style || {}, p.defaults?.format || "", true);
+  const output = h("select", {}, Object.entries(OUTPUTS).map(([k, v]) => h("option", { value: k }, v)));
   const newCard = h("div", { class: "card" },
     h("h2", {}, "Make a video"),
     h("div", { class: "kinds" }, kindBtns),
     h("label", {}, "Brief"), brief,
-    h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, "Size and style for this video"), look.el),
+    h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, "Size, style and file type for this video"), look.el,
+      h("label", {}, "File type"), output,
+      h("p", { class: "muted small" }, "WebM and ProRes keep a transparent background (pick background: transparent), for laying over other footage in an editor.")),
     h("div", { style: "margin-top:14px" }, h("button", { class: "primary", disabled: !p.sources.length, onclick: async () => {
       try {
-        const v = await api("POST", `/projects/${id}/videos`, { kind, brief: brief.value, ...look.value() });
+        const v = await api("POST", `/projects/${id}/videos`, { kind, brief: brief.value, output: output.value, ...look.value() });
         location.hash = "#/v/" + v.id;
       } catch (e) { toast(e.message, true); }
     } }, p.sources.length ? "Plan this video" : "Add a source first")));
@@ -435,15 +453,25 @@ function styleControls(style, format, allowDefault) {
   const bgImage = h("input", { value: style.backgroundImage || "", placeholder: "asset:background.jpg" });
   const font = h("input", { value: style.headingFont || "", placeholder: "Georgia, serif" });
   const checks = {};
-  for (const [k, label] of [["uppercase", "Capital headlines"], ["progressBar", "Progress bar"], ["watermark", "Logo in the corner"]]) {
+  for (const [k, label] of [["uppercase", "Capital headlines"], ["progressBar", "Progress bar"], ["watermark", "Logo in the corner"],
+    ["lightLeaks", "Light leaks"], ["captions", "Word-by-word captions"], ["beatSync", "Cut on the beat"]]) {
     checks[k] = h("input", { type: "checkbox", checked: !!style[k] });
     checks[k].dataset.label = label;
   }
+  const slider = (v) => {
+    const el = h("input", { type: "number", min: "0", max: "1", step: "0.05", placeholder: "Default" });
+    if (typeof v === "number") el.value = String(v);
+    return el;
+  };
+  const grain = slider(style.grain);
+  const vignette = slider(style.vignette);
   const field = (label, el) => h("div", { style: "flex:1;min-width:140px" }, h("label", {}, label), el);
   const el = h("div", {},
     h("div", { class: "row" }, field("Size", f.format), field("Style preset", f.preset)),
     h("div", { class: "row" }, field("Transition", f.transition), field("Text motion", f.text), field("Background", f.background)),
     h("div", { class: "row" }, field("Cards", f.card), field("Pace", f.pace), field("Headline font", font)),
+    h("div", { class: "row" }, field("Colour grade", f.grade), field("Camera drift", f.camera), field("Headline effect", f.titleEffect)),
+    h("div", { class: "row" }, field("Film grain (0 to 1)", grain), field("Vignette (0 to 1)", vignette)),
     field("Background image (for background: image)", bgImage),
     h("div", { class: "row", style: "margin-top:10px" }, Object.values(checks).map((c) =>
       h("label", { class: "row", style: "margin:0;color:var(--text);font-size:14px;gap:6px" }, c, c.dataset.label))));
@@ -455,6 +483,7 @@ function styleControls(style, format, allowDefault) {
       for (const k of Object.keys(STYLE_CHOICES)) if (f[k].value) st[k] = f[k].value;
       if (bgImage.value.trim()) st.backgroundImage = bgImage.value.trim();
       if (font.value.trim()) st.headingFont = font.value.trim();
+      for (const [k, el] of [["grain", grain], ["vignette", vignette]]) if (el.value !== "") st[k] = Math.max(0, Math.min(1, Number(el.value)));
       for (const [k, c] of Object.entries(checks)) if (c.checked) st[k] = true;
       const out = { style: st };
       if (f.format.value) out.format = f.format.value;
@@ -507,7 +536,7 @@ async function viewVideo(id) {
     if (v.status === "approved" || v.status === "rendered" || v.status === "render_failed")
       out.push(h("button", { class: v.status === "approved" ? "primary" : "", onclick: () => act("render", "Render queued") }, v.status === "approved" ? "Render video" : "Render again"));
     if (!BUSY.has(v.status)) out.push(h("button", { onclick: () => act("replan", "Planning again") }, "Plan again"));
-    if (v.hasFile) out.push(h("a", { class: "btn", href: withToken(`/api/videos/${id}/file?download=1`) }, "Download MP4"));
+    if (v.hasFile) out.push(h("a", { class: "btn", href: withToken(`/api/videos/${id}/file?download=1`) }, "Download " + ({ webm: "WebM", gif: "GIF", prores: "ProRes" }[v.output] || "MP4")));
     if (v.status !== "rendering") out.push(h("button", { class: "danger", onclick: async () => {
       if (!confirm("Delete this video?")) return;
       await api("DELETE", "/videos/" + id).catch((e) => toast(e.message, true));
@@ -525,7 +554,11 @@ async function viewVideo(id) {
 
   // Player / progress
   let stage;
-  if (v.hasFile && v.status !== "rendering") {
+  if (v.hasFile && v.status !== "rendering" && (v.output === "gif" || v.output === "prores")) {
+    stage = h("div", { class: "card" },
+      v.output === "gif" ? h("img", { src: withToken(`/api/videos/${id}/file?t=${Date.parse(v.updatedAt)}`), alt: "", style: "width:100%" })
+        : h("p", { class: "muted" }, "ProRes files do not play in a browser. Download it and open it in your editor."));
+  } else if (v.hasFile && v.status !== "rendering") {
     stage = h("div", { class: "card" },
       h("video", { controls: true, preload: "metadata", src: withToken(`/api/videos/${id}/file?t=${Date.parse(v.updatedAt)}`),
         poster: v.hasThumb ? withToken(`/api/videos/${id}/thumb?t=${Date.parse(v.updatedAt)}`) : null }));
@@ -575,11 +608,58 @@ async function viewVideo(id) {
       } catch (e) { toast(e.message, true); }
     } }, "Save size and style")) : null);
 
+  const studioCard = plan ? studioPanel(v, reload) : null;
+
   const posting = (v.posts || []).some((p) => p.status === "pending" || p.status === "posting");
   const publishCard = v.status === "rendered" ? await publishPanel(v) : null;
 
-  mount(header, h("div", { class: "cols" }, h("div", {}, checks, lookCard), h("div", {}, stage, publishCard, editCard)));
-  if (BUSY.has(v.status) || posting) pollTimer = setTimeout(reload, 2500);
+  mount(header, h("div", { class: "cols" }, h("div", {}, checks, lookCard), h("div", {}, stage, studioCard, publishCard, editCard)));
+  const studioBusy = v.storyboard?.status === "rendering" || v.voiceOver?.status === "generating";
+  if (BUSY.has(v.status) || posting || studioBusy) pollTimer = setTimeout(reload, 2500);
+}
+
+// Storyboard, visual check and voice-over: look at the frames before the full render.
+function studioPanel(v, reload) {
+  const id = v.id;
+  const busy = BUSY.has(v.status);
+  const sb = v.storyboard;
+  const vc = v.visualCheck;
+  const vo = v.voiceOver;
+  const post = async (what, msg) => {
+    try {
+      await api("POST", `/videos/${id}/${what}`);
+      toast(msg);
+      reload();
+    } catch (e) { toast(e.message, true); }
+  };
+  const shots = sb && sb.status === "ready" && sb.shots?.length
+    ? h("div", { class: "grid", style: "grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px" },
+        sb.shots.map((s) => h("figure", { style: "margin:0" },
+          h("img", { src: withToken(`/api/videos/${id}/storyboard/${encodeURIComponent(s.file)}?t=${Date.parse(sb.at)}`), alt: "", style: "width:100%;border-radius:8px;border:1px solid var(--line)" }),
+          h("figcaption", { class: "muted small" }, `${s.label} · ${s.seconds.toFixed(1)} s`))))
+    : null;
+  let check = null;
+  if (vc) {
+    if (vc.skipped) check = h("p", { class: "muted small" }, vc.note || "The visual check was skipped.");
+    else if (vc.ok && !(vc.issues || []).length) check = h("p", { class: "small", style: "color:var(--good, #3ddc97)" }, "Claude looked at every frame and found no visual problems.");
+    else check = h("div", {},
+      h("ul", { class: "list" }, (vc.issues || []).map((i) => h("li", {},
+        h("div", {}, h("b", {}, i.label || `Frame ${i.frame}`), h("div", { class: "small" }, i.problem),
+          i.fix ? h("div", { class: "muted small" }, "Fix: " + i.fix) : null)))),
+      h("button", { disabled: busy, onclick: () => post("fix", "Planning again to fix these") }, "Fix these problems"));
+  }
+  return h("div", { class: "card" },
+    h("h2", {}, "Storyboard and checks"),
+    h("p", { class: "muted small" }, "Render one frame from each part, and have Claude look at them for overlaps, cut-off text, low contrast and empty frames before you render the whole video."),
+    h("div", { class: "row" },
+      h("button", { disabled: busy || sb?.status === "rendering", onclick: () => post("storyboard", "Making the storyboard") },
+        sb?.status === "rendering" ? "Making storyboard..." : sb ? "Storyboard again" : "Make a storyboard"),
+      h("button", { disabled: busy || vo?.status === "generating", onclick: () => post("voiceover", "Generating the voice-over") },
+        vo?.status === "generating" ? "Generating voice-over..." : vo?.status === "ready" ? "Voice-over again" : "Add voice-over")),
+    sb?.status === "failed" ? h("pre", { style: "white-space:pre-wrap;margin-top:10px" }, sb.error || "The storyboard did not finish.") : null,
+    vo?.status === "failed" ? h("pre", { style: "white-space:pre-wrap;margin-top:10px" }, vo.error || "The voice-over did not finish.") : null,
+    vo?.status === "ready" ? h("p", { class: "muted small" }, `Voice-over ready for ${vo.scenes} scene(s). Approve and render to hear it.`) : null,
+    shots, check);
 }
 
 async function publishPanel(v) {
@@ -705,7 +785,44 @@ function planEditor(plan, v) {
           (s.chart.items || []).map((it) => `${it.label} | ${it.value}`).join("\n"));
         extra.push(h("div", {}, h("label", {}, "Bars"), rows));
       }
+      if (lay === "chart") {
+        const type = h("select", { onchange: (e) => (s.chart.type = e.target.value || undefined) }, ["", "bar", "line", "donut"].map((t) => h("option", { value: t }, t || "bars")));
+        type.value = s.chart.type || "";
+        extra.push(h("div", {}, h("label", {}, "Chart type"), type));
+      }
       if (lay === "lottie") extra.push(field("Lottie file", s, "lottie", { placeholder: "asset:animation.lottie.json" }));
+      if (lay === "terminal") {
+        s.terminal = s.terminal || { lines: [] };
+        const rows = h("textarea", { style: "min-height:90px;font-family:ui-monospace,monospace;font-size:13px", placeholder: "$ npm install your-cli\nOutput lines without a $\n$ your-cli login",
+          oninput: (e) => {
+            const out = [];
+            for (const line of e.target.value.split("\n")) {
+              if (line.startsWith("$ ")) out.push({ cmd: line.slice(2) });
+              else if (line.trim()) {
+                const last = out[out.length - 1];
+                if (last && !last.out) last.out = line; else if (last) last.out += "\n" + line; else out.push({ out: line });
+              }
+            }
+            s.terminal.lines = out;
+          } },
+          (s.terminal.lines || []).map((l) => [l.cmd ? "$ " + l.cmd : null, l.out || null].filter(Boolean).join("\n")).join("\n"));
+        extra.push(field("Window title", s.terminal, "title", { placeholder: "zsh" }), h("div", {}, h("label", {}, "Commands (start with $) and their output, copied from your docs"), rows));
+      }
+      if (lay === "code") {
+        s.code = s.code || { code: "" };
+        const hl = h("input", { value: (s.code.highlight || []).join(", "), placeholder: "3, 4",
+          oninput: (e) => { const n = e.target.value.split(/[ ,]+/).map(Number).filter((x) => x > 0); s.code.highlight = n.length ? n : undefined; } });
+        extra.push(h("div", { class: "row" }, h("div", { style: "flex:1" }, field("File name", s.code, "filename")), h("div", { style: "flex:1" }, field("Language", s.code, "language", { placeholder: "ts" })),
+            h("div", { style: "flex:1" }, h("label", {}, "Highlight lines"), hl)),
+          h("div", {}, h("label", {}, "Code, copied from your docs"), h("textarea", { style: "min-height:120px;font-family:ui-monospace,monospace;font-size:13px", oninput: (e) => (s.code.code = e.target.value) }, s.code.code || "")));
+      }
+      if (lay === "video") extra.push(field("Video clip", s, "video", { placeholder: "asset:clip.mp4" }));
+      if (lay === "screenshot" || lay === "feature" || lay === "auto") {
+        const dev = h("select", { onchange: (e) => (s.device = e.target.value || undefined) }, DEVICES.map((d) => h("option", { value: d }, d || "no frame")));
+        dev.value = s.device || "";
+        extra.push(h("div", {}, h("label", {}, "Device frame"), dev));
+      }
+      extra.push(field("Voice-over (what the narrator says, from your sources)", s, "voiceover", { area: true }));
       parts.push(h("div", { class: "scene" },
         h("div", { class: "spread" }, h("b", {}, `Scene ${i + 1}`),
           h("div", { class: "row" },
@@ -714,9 +831,9 @@ function planEditor(plan, v) {
         h("div", { class: "row" }, h("div", { style: "flex:1" }, h("label", {}, "Layout"), layout), h("div", { style: "flex:1" }, h("label", {}, "Camera"), camera),
           h("div", { style: "flex:1" }, field("Seconds", s, "seconds", { placeholder: "auto" }))),
         field("Headline", s, "headline"),
-        lay === "quote" || lay === "stat" || lay === "chart" ? null : field("Body", s, "body", { area: true }),
+        ["quote", "stat", "chart", "terminal", "code", "audiogram"].includes(lay) ? null : field("Body", s, "body", { area: true }),
         ...extra,
-        lay === "feature" || lay === "steps" || lay === "auto" ? h("div", {}, h("label", {}, lay === "steps" ? "Steps, in order" : "Bullets"), bullets) : null,
+        lay === "feature" || lay === "steps" || lay === "auto" || lay === "kinetic" ? h("div", {}, h("label", {}, lay === "steps" ? "Steps, in order" : lay === "kinetic" ? "Phrases, one per line" : "Bullets"), bullets) : null,
         lay === "screenshot" || lay === "auto" || lay === "feature" ? h("div", { class: "row" },
           h("div", { style: "flex:1" }, field("Image", s, "image", { placeholder: "asset:screenshot.png" })),
           h("div", { style: "flex:1" }, field("Caption", s, "caption"))) : null));
@@ -751,6 +868,9 @@ async function viewSettings() {
   const autopilot = h("input", { type: "checkbox", checked: s.autopilot });
   const disclosure = h("input", { value: s.disclosure || "", placeholder: "For example: Made with AI from our product docs" });
   const publicUrl = h("input", { value: s.publicUrl || "", placeholder: "https://videos.yourdomain.com" });
+  const voiceKey = h("input", { type: "password", autocomplete: "off", placeholder: s.elevenLabsKeySet ? "Saved" : "ElevenLabs API key" });
+  const voiceId = h("input", { value: s.voiceId || "", placeholder: "Voice ID from your ElevenLabs voice library" });
+  const ttsModel = h("input", { value: s.ttsModel || "", placeholder: "eleven_multilingual_v2" });
 
   const choices = [
     ["anthropic", "Claude with an Anthropic API key", "Best quality. Uses a key from the Claude Console (it starts with sk-ant-api). Billed per use on that account."],
@@ -772,6 +892,9 @@ async function viewSettings() {
   const save = async () => {
     const body = { backend, model: model.value, claudePath: claudePath.value, autopilot: autopilot.checked, disclosure: disclosure.value, publicUrl: publicUrl.value };
     if (key.value.trim()) body.apiKey = key.value.trim();
+    if (voiceKey.value.trim()) body.elevenLabsApiKey = voiceKey.value.trim();
+    body.voiceId = voiceId.value.trim();
+    body.ttsModel = ttsModel.value.trim();
     try {
       await api("PUT", "/settings", body);
       toast("Settings saved");
@@ -804,6 +927,15 @@ async function viewSettings() {
         h("p", { class: "muted small" }, s.adminTokenSet
           ? "The HTTPS address the internet reaches this server at. Instagram and TikTok download videos from it, and platform sign-ins return to it."
           : "Set FNX_ADMIN_TOKEN and restart before adding a public address, so strangers cannot use this server."),
+        h("h2", { style: "margin-top:24px" }, "Voice-over"),
+        h("p", { class: "muted small" }, "Narration uses your own ElevenLabs account and is billed there. The narrator only says lines that passed the claim check, and captions follow each word."),
+        h("label", {}, "ElevenLabs API key"), voiceKey,
+        s.elevenLabsKeySet ? h("button", { class: "link", onclick: async () => {
+          await api("PUT", "/settings", { clearElevenLabsApiKey: true }).catch((e) => toast(e.message, true));
+          viewSettings();
+        } }, "Remove saved key") : null,
+        h("label", {}, "Voice ID"), voiceId,
+        h("label", {}, "Model"), ttsModel,
         h("div", { style: "margin-top:20px" }, h("button", { class: "primary", onclick: save }, "Save settings")))));
 }
 

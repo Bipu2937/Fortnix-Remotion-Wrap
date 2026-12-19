@@ -29,16 +29,28 @@ import (
 // Video options. Keep in step with renderer/src/types.ts and styles.ts.
 
 var (
-	formats     = []string{"landscape", "portrait", "square", "feed"}
-	presets     = []string{"fortnix", "minimal", "bold", "neon", "editorial", "sunset"}
-	transitions = []string{"none", "fade", "slide", "wipe", "flip", "cube", "clock", "iris", "push", "zoom"}
-	textMotions = []string{"fade", "rise", "typewriter", "blur", "pop", "cascade", "highlight"}
-	backgrounds = []string{"aurora", "particles", "waves", "grid", "solid", "image"}
-	cards       = []string{"glass", "solid", "outline", "none"}
-	paces       = []string{"relaxed", "normal", "snappy"}
-	layouts     = []string{"auto", "headline", "feature", "screenshot", "stat", "chart", "quote", "steps", "lottie"}
-	cameras     = []string{"none", "zoom", "pan", "tilt", "orbit"}
+	formats      = []string{"landscape", "portrait", "square", "feed"}
+	presets      = []string{"fortnix", "minimal", "bold", "neon", "editorial", "sunset"}
+	transitions  = []string{"none", "fade", "slide", "wipe", "flip", "cube", "clock", "iris", "push", "zoom", "glitch"}
+	textMotions  = []string{"fade", "rise", "typewriter", "blur", "pop", "cascade", "highlight", "wave", "bounce", "glitch"}
+	backgrounds  = []string{"aurora", "mesh", "particles", "waves", "grid", "dots", "solid", "image", "transparent"}
+	cards        = []string{"glass", "solid", "outline", "none"}
+	paces        = []string{"relaxed", "normal", "snappy"}
+	grades       = []string{"none", "filmic", "warm", "cool", "mono", "vivid"}
+	drifts       = []string{"static", "drift", "push"}
+	titleEffects = []string{"none", "gradient", "extrude", "glow", "outline"}
+	outputs      = []string{"mp4", "webm", "gif", "prores"}
+	layouts      = []string{"auto", "headline", "feature", "screenshot", "stat", "chart", "quote", "steps", "kinetic", "terminal", "code", "video", "lottie", "audiogram", "logo", "lowerthird"}
+	cameras      = []string{"none", "zoom", "pan", "tilt", "orbit", "parallax"}
+	devices      = []string{"none", "browser", "laptop", "phone"}
 )
+
+func checkOutput(o string) error {
+	if o != "" && !in(outputs, o) {
+		return fmt.Errorf("output must be one of %s", strings.Join(outputs, ", "))
+	}
+	return nil
+}
 
 func in(list []string, v string) bool {
 	for _, x := range list {
@@ -58,15 +70,21 @@ func checkVideoOptions(kind, format string, style map[string]any) error {
 	if format != "" && !in(formats, format) {
 		return fmt.Errorf("format must be one of %s", strings.Join(formats, ", "))
 	}
-	enums := map[string][]string{"preset": presets, "transition": transitions, "text": textMotions, "background": backgrounds, "card": cards, "pace": paces}
+	enums := map[string][]string{"preset": presets, "transition": transitions, "text": textMotions, "background": backgrounds, "card": cards, "pace": paces,
+		"grade": grades, "camera": drifts, "titleEffect": titleEffects}
 	for k, v := range style {
 		switch k {
-		case "preset", "transition", "text", "background", "card", "pace":
+		case "preset", "transition", "text", "background", "card", "pace", "grade", "camera", "titleEffect":
 			sv, _ := v.(string)
 			if sv != "" && !in(enums[k], sv) {
 				return fmt.Errorf("style.%s must be one of %s", k, strings.Join(enums[k], ", "))
 			}
-		case "uppercase", "progressBar", "watermark":
+		case "grain", "vignette":
+			f, ok := v.(float64)
+			if !ok || f < 0 || f > 1 {
+				return fmt.Errorf("style.%s must be a number from 0 to 1", k)
+			}
+		case "uppercase", "progressBar", "watermark", "lightLeaks", "captions", "beatSync":
 			if _, ok := v.(bool); !ok {
 				return fmt.Errorf("style.%s must be true or false", k)
 			}
@@ -102,14 +120,15 @@ func cleanStyle(st map[string]any) map[string]any {
 }
 
 func sortedKinds() []string {
-	return []string{"flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote"}
+	return []string{"flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote", "demo", "logo", "lowerthird", "audiogram"}
 }
 
 func (s *Server) options(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"kinds": planner.Kinds, "kindOrder": sortedKinds(), "formats": formats, "presets": presets, "transitions": transitions,
 		"textMotions": textMotions, "backgrounds": backgrounds, "cards": cards, "paces": paces, "layouts": layouts,
-		"cameras": cameras, "platforms": publish.Platforms, "providers": publish.Providers, "events": store.Events,
+		"cameras": cameras, "devices": devices, "grades": grades, "cameraDrifts": drifts, "titleEffects": titleEffects, "outputs": outputs,
+		"platforms": publish.Platforms, "providers": publish.Providers, "events": store.Events,
 	})
 }
 
@@ -580,6 +599,7 @@ func (s *Server) v1CreateVideo(w http.ResponseWriter, r *http.Request) {
 		AutoApprove bool                   `json:"autoApprove"`
 		Publish     []store.PublishRequest `json:"publish"`
 		CallbackURL string                 `json:"callbackUrl"`
+		Output      string                 `json:"output"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, 400, err.Error())
@@ -587,6 +607,10 @@ func (s *Server) v1CreateVideo(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Kind == "" {
 		in.Kind = "reel"
+	}
+	if err := checkOutput(in.Output); err != nil {
+		fail(w, 400, err.Error())
+		return
 	}
 	if err := checkVideoOptions(in.Kind, in.Format, in.Style); err != nil {
 		fail(w, 400, err.Error())
@@ -662,7 +686,7 @@ func (s *Server) v1CreateVideo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v, err := s.st.CreateVideo(p.ID, store.NewVideo{Kind: in.Kind, Brief: strings.TrimSpace(in.Brief), Format: in.Format, Style: cleanStyle(in.Style),
-		Origin: "api", AutoApprove: in.AutoApprove, AutoPublish: in.Publish, CallbackURL: in.CallbackURL})
+		Origin: "api", AutoApprove: in.AutoApprove, AutoPublish: in.Publish, CallbackURL: in.CallbackURL, Output: in.Output})
 	if err != nil {
 		errCode(w, err)
 		return
@@ -777,4 +801,34 @@ func (s *Server) githubHook(w http.ResponseWriter, r *http.Request) {
 	}
 	s.run.EnqueuePlan(v.ID)
 	writeJSON(w, 202, s.run.Summary(v))
+}
+
+// ---------------------------------------------------------------------------
+// Studio steps: storyboard, visual fix, voice-over
+
+func (s *Server) makeStoryboard(w http.ResponseWriter, r *http.Request) {
+	if err := s.run.Storyboard(r.PathValue("id")); err != nil {
+		errCode(w, err)
+		return
+	}
+	v, _ := s.st.Video(r.PathValue("id"))
+	writeJSON(w, 202, v)
+}
+
+func (s *Server) fixVideo(w http.ResponseWriter, r *http.Request) {
+	if err := s.run.Fix(r.Context(), r.PathValue("id")); err != nil {
+		errCode(w, err)
+		return
+	}
+	v, _ := s.st.Video(r.PathValue("id"))
+	writeJSON(w, 202, v)
+}
+
+func (s *Server) makeVoiceOver(w http.ResponseWriter, r *http.Request) {
+	if err := s.run.VoiceOver(r.PathValue("id")); err != nil {
+		errCode(w, err)
+		return
+	}
+	v, _ := s.st.Video(r.PathValue("id"))
+	writeJSON(w, 202, v)
 }

@@ -10,18 +10,28 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
 ```jsonc
 {
   "kind": "reel",                       // flythrough reel spotlight release promo howto stats quote
+                                        // demo logo lowerthird audiogram
   "props": {
     "format": "portrait",               // landscape | portrait | square | feed (optional; the kind sets a default)
     "style": {                          // all optional; a preset fills the rest
       "preset": "fortnix",              // fortnix | minimal | bold | neon | editorial | sunset
-      "transition": "slide",            // none fade slide wipe flip cube clock iris push zoom
-      "text": "rise",                   // fade rise typewriter blur pop cascade highlight
-      "background": "aurora",           // aurora particles waves grid solid image
+      "transition": "slide",            // none fade slide wipe flip cube clock iris push zoom glitch
+      "text": "rise",                   // fade rise typewriter blur pop cascade highlight wave bounce glitch
+      "background": "aurora",           // aurora mesh particles waves grid dots solid image transparent
       "backgroundImage": "asset:bg.jpg",
       "card": "glass",                  // glass solid outline none
       "pace": "normal",                 // relaxed normal snappy
       "headingFont": "Georgia, serif",
-      "uppercase": false, "progressBar": true, "watermark": true
+      "uppercase": false, "progressBar": true, "watermark": true,
+      // Finishing layers, drawn over the content in this order: grade, light leaks, grain, vignette.
+      "grade": "filmic",                // none filmic warm cool mono vivid
+      "lightLeaks": false,
+      "grain": 0.06,                    // 0 to 1
+      "vignette": 0.35,                 // 0 to 1
+      "camera": "drift",                // static drift push: slow move over every scene for a one-take feel
+      "titleEffect": "gradient",        // none gradient extrude glow outline
+      "captions": true,                 // word-by-word captions of the voice-over
+      "beatSync": true                  // cut scenes on the beat of props.audio.music
     },
     "brand": {
       "name": "Rosterly",
@@ -37,16 +47,27 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
     "scenes": [
       {
         "layout": "feature",             // auto headline feature screenshot stat chart quote steps lottie changes
+                                         // terminal code kinetic video audiogram logo lowerthird
         "headline": "Build the roster",  // required, keep under about 6 words
         "body": "One sentence from the source.",
         "bullets": ["Up to 4", "short items"],   // steps: up to 6, in order
         "image": "asset:roster.png",     // screenshot layout
         "caption": "Roster builder",     // callout on the image
-        "camera": "tilt",                // zoom pan tilt orbit none
+        "camera": "tilt",                // zoom pan tilt orbit parallax none
+        "device": "laptop",              // browser laptop phone none: a frame around the image
+        "voiceover": "One sentence the narrator says, from the source.",
         "seconds": 4                     // optional fixed length
       },
       { "layout": "stat", "headline": "What cafes say", "stat": { "value": "3 hours", "label": "less on rosters each week" } },
-      { "layout": "chart", "headline": "Results", "chart": { "items": [{ "label": "Approved same day", "value": "98%" }] } },
+      { "layout": "chart", "headline": "Results", "chart": { "type": "bar", "items": [{ "label": "Approved same day", "value": "98%" }] } },
+                                         // chart.type: bar line donut
+      { "layout": "terminal", "headline": "Install", "terminal": { "title": "zsh", "lines": [{ "cmd": "npm i -g your-cli", "out": "added 1 package" }] } },
+      { "layout": "code", "headline": "Call the API", "code": { "language": "ts", "filename": "app.ts", "code": "...", "highlight": [3] } },
+      { "layout": "kinetic", "headline": "Short phrase", "bullets": ["Up to 6", "short phrases", "slammed in"] },
+      { "layout": "video", "headline": "Over B-roll", "video": "asset:clip.mp4" },
+      { "layout": "audiogram", "headline": "Episode title", "body": "Guest name" },
+      { "layout": "logo", "headline": "Brand name", "body": "Tagline" },
+      { "layout": "lowerthird", "headline": "Mia", "body": "cafe owner" },
       { "layout": "quote", "headline": "In their words", "quote": { "text": "Copied word for word", "author": "Mia, cafe owner" } },
       { "layout": "lottie", "headline": "Smooth", "lottie": "asset:wave.lottie.json" }
     ],
@@ -63,12 +84,21 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
 }
 ```
 
+The server adds `scenes[].narration` (`{ audio, words: [{ w, start, end }], duration }`) after a voice-over is
+generated, and only when its words are exactly the scene's checked `voiceover` line. At render time the render
+script adds `beats`, `musicSeconds` and `storyboard`; don't write those by hand.
+
+Files: `asset:NAME` is a file in the product's assets folder. `.lottie` uploads are unpacked to `NAME.lottie.json`.
+Every video is rendered as `output`: `mp4` (H.264, CRF 17), `webm` (VP9 with alpha), `prores` (ProRes 4444 with
+alpha, `.mov`) or `gif`. Use `webm` or `prores` with `background: "transparent"` for overlays such as lower thirds.
+
 Rules every plan has to meet (the guardrail enforces the first four):
 
 - Every number, price, percentage, version, web address and quote appears in the source text. That includes stat
   values, chart values and the full text of a quote scene, which must appear word for word.
 - No risky marketing words the source does not use, nothing on the project's "never say" list, no competitor names.
 - No emoji.
+- Terminal commands and code are copied exactly from the sources; the guardrail checks them like any other text.
 - A title, at least one scene with a headline, and for release videos a version and at least one item.
 - Images are `asset:NAME` files that exist in the assets folder, or https URLs you are allowed to use.
 

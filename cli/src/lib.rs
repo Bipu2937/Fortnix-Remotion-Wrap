@@ -3,3 +3,4 @@
 
 pub mod client;
 pub mod guard;
+pub mod mcp;

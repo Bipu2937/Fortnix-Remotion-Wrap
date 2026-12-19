@@ -1,0 +1,19 @@
+{
+  "kind": "promo",
+  "props": {
+    "format": "portrait",
+    "style": { "preset": "sunset", "background": "mesh", "text": "bounce", "camera": "push", "lightLeaks": true, "grain": 0.1, "captions": true, "beatSync": true, "titleEffect": "extrude" },
+    "brand": { "name": "Rosterly", "primary": "#FF7A59", "accent": "#FFC857", "background": "#1A0E1F", "text": "#FFF7F0" },
+    "title": "Shift swaps and faster approvals",
+    "subtitle": "v1.4 (December 2026)",
+    "audio": { "music": "asset:beat.wav", "musicVolume": 0.5 },
+    "scenes": [
+      { "layout": "screenshot", "headline": "Clock on from a phone", "device": "phone", "camera": "parallax", "voiceover": "Staff clock on and off from their own phone." },
+      { "layout": "stat", "headline": "What cafes say", "stat": { "value": "3 hours", "label": "less on rosters each week" }, "voiceover": "Managers using Rosterly spend 3 hours less on rosters each week." },
+      { "layout": "chart", "headline": "Growing every month", "chart": { "type": "line", "items": [ { "label": "September", "value": "1,200" }, { "label": "October", "value": "1,900" }, { "label": "November", "value": "2,800" } ] } },
+      { "layout": "chart", "headline": "Where shifts were swapped in November", "chart": { "type": "donut", "items": [ { "label": "in the app", "value": "64%" }, { "label": "by the manager", "value": "36%" } ] } },
+      { "layout": "feature", "headline": "Shift swap requests between staff", "body": "Roster templates you can reuse each week", "voiceover": "Shift swaps and faster approvals." }
+    ],
+    "cta": { "text": "Visit rosterly.example.com", "url": "rosterly.example.com" }
+  }
+}

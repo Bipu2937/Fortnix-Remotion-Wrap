@@ -58,8 +58,16 @@ func hasEmoji(s string) bool {
 // parse splits the corpus into headings, sentences and list items.
 func parse(corpus string) (headings []string, sentences []line, bullets []line) {
 	cur := ""
+	inFence := false
 	for _, raw := range strings.Split(corpus, "\n") {
 		t := strings.TrimSpace(raw)
+		if strings.HasPrefix(t, "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
 		if t == "" || hasEmoji(t) {
 			continue
 		}
@@ -191,7 +199,43 @@ func Offline(r Request) map[string]any {
 		return Normalise(m, r)
 	}
 
+	tagline := subtitle
+	if r.Brand.Tagline != "" {
+		tagline = r.Brand.Tagline
+	}
 	switch r.Kind {
+	case "logo":
+		sc := map[string]any{"layout": "logo", "headline": r.Brand.Name}
+		if tagline != "" && words(tagline) <= 8 {
+			sc["body"] = tagline
+		}
+		m["title"] = r.Brand.Name
+		m["scenes"] = []any{sc}
+		return Normalise(m, r)
+	case "lowerthird":
+		sc := map[string]any{"layout": "lowerthird", "headline": r.Brand.Name}
+		if tagline != "" && words(tagline) <= 10 {
+			sc["body"] = tagline
+		}
+		m["title"] = r.Brand.Name
+		m["scenes"] = []any{sc}
+		return Normalise(m, r)
+	case "audiogram":
+		sc := map[string]any{"layout": "audiogram", "headline": title}
+		if subtitle != "" {
+			sc["body"] = subtitle
+		}
+		m["scenes"] = []any{sc}
+		return Normalise(m, r)
+	case "demo":
+		if sc := offlineDemo(r.Corpus); len(sc) > 0 {
+			hook := map[string]any{"layout": "kinetic", "headline": title}
+			if subtitle != "" && words(subtitle) <= 8 {
+				hook["bullets"] = []any{subtitle}
+			}
+			m["scenes"] = append([]any{hook}, sc...)
+			return Normalise(m, r)
+		}
 	case "stats":
 		if sc := offlineStats(sentences); len(sc) > 0 {
 			m["scenes"] = sc
@@ -277,6 +321,11 @@ func Offline(r Request) map[string]any {
 			if b.heading == s.heading && words(b.text) <= 6 && len(bl) < 4 {
 				bl = append(bl, b.text)
 			}
+		}
+		if b, ok := sc["body"].(string); ok && b != "" {
+			sc["voiceover"] = b
+		} else {
+			sc["voiceover"] = s.text
 		}
 		if r.Kind == "promo" {
 			// Promo scenes are a few big words each.
@@ -452,4 +501,83 @@ func offlineSteps(bullets []line) map[string]any {
 		heading = "How it works"
 	}
 	return map[string]any{"layout": "steps", "headline": heading, "bullets": steps}
+}
+
+var reFence = regexp.MustCompile("(?s)```([A-Za-z0-9_+-]*)[^\n]*\n(.*?)```")
+
+// offlineDemo turns fenced code blocks into terminal and code scenes: shell
+// blocks become typed terminal sessions, anything else a code walkthrough.
+func offlineDemo(corpus string) []any {
+	var out []any
+	for _, m := range reFence.FindAllStringSubmatchIndex(corpus, -1) {
+		if len(out) >= 4 {
+			break
+		}
+		lang := strings.ToLower(corpus[m[2]:m[3]])
+		body := strings.TrimRight(corpus[m[4]:m[5]], "\n ")
+		if strings.TrimSpace(body) == "" {
+			continue
+		}
+		h := headingBefore(corpus, m[0])
+		if h == "" || words(h) > 8 {
+			h = ""
+		}
+		shell := lang == "bash" || lang == "sh" || lang == "shell" || lang == "console" || lang == "zsh" || lang == "powershell" || lang == "cmd"
+		if !shell && lang == "" && strings.HasPrefix(strings.TrimSpace(body), "$ ") {
+			shell = true
+		}
+		if shell {
+			var tl []any
+			for _, l := range strings.Split(body, "\n") {
+				l = strings.TrimRight(l, " ")
+				if strings.TrimSpace(l) == "" || strings.HasPrefix(strings.TrimSpace(l), "#") {
+					continue
+				}
+				if strings.HasPrefix(l, "$ ") || lang != "console" {
+					tl = append(tl, map[string]any{"cmd": strings.TrimPrefix(l, "$ ")})
+				} else if len(tl) > 0 {
+					last := tl[len(tl)-1].(map[string]any)
+					if o, ok := last["out"].(string); ok {
+						last["out"] = o + "\n" + l
+					} else {
+						last["out"] = l
+					}
+				}
+				if len(tl) >= 8 {
+					break
+				}
+			}
+			if len(tl) > 0 {
+				if h == "" {
+					h = "Get started"
+				}
+				out = append(out, map[string]any{"layout": "terminal", "headline": h, "terminal": map[string]any{"lines": tl}})
+			}
+			continue
+		}
+		if h == "" {
+			h = "In your code"
+		}
+		code := map[string]any{"code": body}
+		if lang != "" {
+			code["language"] = lang
+		}
+		out = append(out, map[string]any{"layout": "code", "headline": h, "code": code})
+	}
+	return out
+}
+
+// headingBefore returns the last markdown heading above byte offset at.
+func headingBefore(corpus string, at int) string {
+	h := ""
+	for _, l := range strings.Split(corpus[:at], "\n") {
+		if hm := reHeading.FindStringSubmatch(strings.TrimSpace(l)); hm != nil {
+			h = clean(hm[2])
+		}
+	}
+	// The corpus labels each source with "### <file>"; a file name is not a headline.
+	if strings.Contains(h, ".") && !strings.Contains(h, " ") {
+		return ""
+	}
+	return h
 }

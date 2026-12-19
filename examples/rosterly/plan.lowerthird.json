@@ -1,0 +1,10 @@
+{
+  "kind": "lowerthird",
+  "props": {
+    "format": "landscape",
+    "style": { "preset": "minimal", "background": "transparent" },
+    "brand": { "name": "Rosterly", "primary": "#14E0C8", "accent": "#8B5CF6", "background": "#0A0F24", "text": "#F5F7FF" },
+    "title": "Mia, cafe owner",
+    "scenes": [ { "layout": "lowerthird", "headline": "Mia", "body": "cafe owner" } ]
+  }
+}

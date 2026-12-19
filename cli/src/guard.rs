@@ -120,6 +120,15 @@ const SKIP_KEYS: &[&str] = &[
     "camera",
     "lottie",
     "seconds",
+    "device",
+    "language",
+    "filename",
+    "highlight",
+    "narration",
+    "video",
+    "beats",
+    "musicSeconds",
+    "storyboard",
 ];
 
 fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
@@ -613,6 +622,37 @@ mod tests {
             &Rules::default(),
         );
         assert!(!bad.ok);
+    }
+
+    #[test]
+    fn terminal_and_code_must_come_from_sources() {
+        let corpus = "Install with npm install acme-sdk. Then call acme.init() with your key.";
+        let ok = check(
+            &plan(
+                json!([{"layout":"terminal","headline":"Install","terminal":{"lines":[{"cmd":"npm install acme-sdk"}]}},{"layout":"code","headline":"Use it","code":{"language":"ts","filename":"index.ts","code":"acme.init()"}}]),
+            ),
+            corpus,
+            &Rules::default(),
+        );
+        assert!(
+            ok.issues
+                .iter()
+                .all(|i| !i.path.contains("terminal") && !i.path.contains("code")),
+            "{:?}",
+            ok.issues
+        );
+        let bad = check(
+            &plan(
+                json!([{"layout":"code","headline":"Use it","code":{"code":"acme.connect(\"api.acme.io\", 8080)"}}]),
+            ),
+            corpus,
+            &Rules::default(),
+        );
+        assert!(
+            bad.issues.iter().any(|i| i.path.contains("code.code")),
+            "{:?}",
+            bad.issues
+        );
     }
 
     #[test]

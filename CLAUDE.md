@@ -15,7 +15,11 @@ Use the `fortnix-motion` skill in `.claude/skills/fortnix-motion/`. In short:
 3. Run `fnx guard --plan PLAN --corpus FILES...` and fix every error it reports. Never weaken a claim check
    to make a plan pass; change the plan instead.
 4. Show the user the plan and get their approval before rendering, unless they already said to render.
-5. Render with `fnx render-local ... --out out/NAME.mp4` (or through the server with `fnx` if it is running).
+5. Make a storyboard and look at every frame, then fix the plan (step 5 of the skill).
+6. Render with `fnx render-local ... --out out/NAME.mp4` (or through the server with `fnx` if it is running).
+
+If the user wants to drive the app from Claude Code, Claude Desktop or Cursor, `fnx mcp` is an MCP server over
+stdio (see README, "Use it from Claude Code over MCP").
 
 Build `fnx` first if `cli/target/release/fnx` is missing: `cd cli && cargo build --release`.
 
@@ -31,11 +35,14 @@ Build `fnx` first if `cli/target/release/fnx` is missing: `cd cli && cargo build
 - Never post to a social account, or send a webhook, unless the owner asked for that post. Publishing uses the
   owner's own platform apps and tokens; never add shared app credentials to the code.
 - Platform tokens and secrets go through store.SaveAccount / SaveApps, which encrypt them. Never log them.
+- Voice-over narration is only used when its words are exactly the scene's checked `voiceover` line
+  (planner.narrationMatches). Keep that check.
 - Never accept or store Claude.ai subscription sign-in tokens. Claude access is an Anthropic API key or the local
   Claude Code CLI.
 - Never commit secrets, `.env` or `data/`.
 - Keep `renderer/src/types.ts`, `renderer/src/styles.ts`, `server/internal/planner/planner.go` (schemaFor),
-  `server/internal/api/integrations.go` (option lists), `server/web/static/openapi.yaml` and docs/plan-schema.md
+  `server/internal/api/integrations.go` (option lists), `server/web/static/app.js` (KINDS, STYLE_CHOICES, LAYOUTS),
+  `server/web/static/openapi.yaml`, `cli/src/guard.rs` (SKIP_KEYS) and docs/plan-schema.md
   in step.
 
 ## Checks before you commit

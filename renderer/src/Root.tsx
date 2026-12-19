@@ -3,15 +3,29 @@ import { Composition, type CalculateMetadataFunction } from "remotion";
 import { Story } from "./engine";
 import { sampleProps, withDefaults } from "./theme";
 import { buildTimeline } from "./timeline";
-import { FORMATS, KIND_DEFAULTS, resolveFormat } from "./styles";
+import { FORMATS, KIND_DEFAULTS, resolveFormat, resolveStyle } from "./styles";
+import { resolveAsset } from "./kit";
+import { analyseAudio } from "./beats";
 import { FPS, KINDS, type Kind, type VideoProps } from "./types";
 
 const meta =
   (kind: Kind): CalculateMetadataFunction<VideoProps> =>
-  ({ props }) => {
-    const p = withDefaults({ ...props, kind });
+  async ({ props }) => {
+    let p = withDefaults({ ...props, kind });
+    const style = resolveStyle(p);
+    // Beat sync and audiograms need the music itself.
+    const music = resolveAsset(p.audio?.music ?? (kind === "audiogram" ? p.audio?.voice : undefined), p.assetBase);
+    if (music && (style.beatSync || kind === "audiogram")) {
+      try {
+        const a = await analyseAudio(music);
+        p = { ...p, beats: a.beats, musicSeconds: a.seconds };
+      } catch {
+        // No beats: cuts keep their reading-time lengths.
+      }
+    }
     const f = FORMATS[resolveFormat(p)];
-    return { durationInFrames: buildTimeline(p).total, width: f.width, height: f.height, props: p };
+    const tl = buildTimeline(p);
+    return { durationInFrames: tl.total, width: f.width, height: f.height, props: { ...p, storyboard: tl.storyboard } };
   };
 
 // The composition ids are the "kind" values in a plan. Every kind uses the same
