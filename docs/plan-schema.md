@@ -4,12 +4,25 @@ A plan is the JSON props object every Remotion template takes. The Go planner, C
 hand all write this shape. The source of truth is `renderer/src/types.ts`.
 
 A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ "kind": "...", "props": { ... } }`.
+`fnx guard` also checks a single caption: `{ "caption": "text of a social post" }`.
 `fnx edit` and the API's `PUT /api/videos/{id}/plan` take `{ "props": { ... } }`.
 
 ```jsonc
 {
-  "kind": "reel",                       // flythrough | reel | spotlight | release (file wrapper only)
+  "kind": "reel",                       // flythrough reel spotlight release promo howto stats quote
   "props": {
+    "format": "portrait",               // landscape | portrait | square | feed (optional; the kind sets a default)
+    "style": {                          // all optional; a preset fills the rest
+      "preset": "fortnix",              // fortnix | minimal | bold | neon | editorial | sunset
+      "transition": "slide",            // none fade slide wipe flip cube clock iris push zoom
+      "text": "rise",                   // fade rise typewriter blur pop cascade highlight
+      "background": "aurora",           // aurora particles waves grid solid image
+      "backgroundImage": "asset:bg.jpg",
+      "card": "glass",                  // glass solid outline none
+      "pace": "normal",                 // relaxed normal snappy
+      "headingFont": "Georgia, serif",
+      "uppercase": false, "progressBar": true, "watermark": true
+    },
     "brand": {
       "name": "Rosterly",
       "tagline": "",                    // optional
@@ -23,12 +36,19 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
     "subtitle": "Rosters, clock-ons and timesheets in one place",
     "scenes": [
       {
+        "layout": "feature",             // auto headline feature screenshot stat chart quote steps lottie changes
         "headline": "Build the roster",  // required, keep under about 6 words
         "body": "One sentence from the source.",
-        "bullets": ["Up to 4", "short items"],
-        "image": "asset:roster.png",     // optional screenshot (fly-through uses one per scene)
-        "caption": "Roster builder"      // optional callout on the image
-      }
+        "bullets": ["Up to 4", "short items"],   // steps: up to 6, in order
+        "image": "asset:roster.png",     // screenshot layout
+        "caption": "Roster builder",     // callout on the image
+        "camera": "tilt",                // zoom pan tilt orbit none
+        "seconds": 4                     // optional fixed length
+      },
+      { "layout": "stat", "headline": "What cafes say", "stat": { "value": "3 hours", "label": "less on rosters each week" } },
+      { "layout": "chart", "headline": "Results", "chart": { "items": [{ "label": "Approved same day", "value": "98%" }] } },
+      { "layout": "quote", "headline": "In their words", "quote": { "text": "Copied word for word", "author": "Mia, cafe owner" } },
+      { "layout": "lottie", "headline": "Smooth", "lottie": "asset:wave.lottie.json" }
     ],
     "cta": { "text": "Visit rosterly.example.com", "url": "rosterly.example.com" },
     "release": {                         // release videos only
@@ -45,7 +65,8 @@ A plan file for `fnx guard` and `fnx render-local` can be the bare props, or `{ 
 
 Rules every plan has to meet (the guardrail enforces the first four):
 
-- Every number, price, percentage, version, web address and quote appears in the source text.
+- Every number, price, percentage, version, web address and quote appears in the source text. That includes stat
+  values, chart values and the full text of a quote scene, which must appear word for word.
 - No risky marketing words the source does not use, nothing on the project's "never say" list, no competitor names.
 - No emoji.
 - A title, at least one scene with a headline, and for release videos a version and at least one item.

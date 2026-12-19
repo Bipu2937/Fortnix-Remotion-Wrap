@@ -70,3 +70,7 @@ once made.
 | 2026-12-17 | Nothing renders without the owner's approval unless they switch autopilot on. Publishing to social channels is not built yet. |
 | 2026-12-17 | Storage is JSON files on disk with an in-process queue, one machine. Postgres and a broker wait until there is more than one user (questions 13 and 14). |
 | 2026-12-17 | Rendering runs on the owner's machine, so each owner needs the Remotion licence that fits their company size (question 4). |
+| 2026-12-18 | Every video kind uses one scene engine, so styles (presets, transitions, text motion, backgrounds) and sizes (16:9, 9:16, 1:1, 4:5) apply to all kinds. Four kinds added: promo, how-to, stats, quote. |
+| 2026-12-18 | Automation: API keys, a one-call `/api/v1/videos` endpoint, signed webhooks with retries, and a GitHub release trigger, so the app fits n8n, Zapier and Make (question 16). |
+| 2026-12-18 | Publishing uses each owner's own platform apps and sign-ins: Facebook Pages, Instagram Reels, YouTube and TikTok directly, everything else through a webhook to an automation tool. Posts wait for the owner unless they turn on auto-publish (question 5). |
+| 2026-12-18 | Social captions go through the same guardrail as the video. Tokens are encrypted at rest; a public address requires the admin token. |

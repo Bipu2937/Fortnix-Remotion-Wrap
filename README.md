@@ -1,15 +1,17 @@
 # Fortnix Remotion Wrap
 
 A self-hosted motion-video studio for your own product. You upload what you have about it (website copy, a web page,
-screenshots, docs, a changelog), and Claude turns that material into Remotion videos: a product fly-through, a
-vertical explainer reel, a feature spotlight film and a release video. You drive it from a Fortnix-themed web app
-or from the terminal, and Claude Code can drive it too.
+screenshots, docs, a changelog), and Claude turns that material into Remotion videos: fly-throughs, vertical reels,
+feature spotlights, release videos, promo ads, how-to steps, stats highlights and customer quotes, in six visual
+styles and four sizes. You drive it from a Fortnix-themed web app, from the terminal, from Claude Code, or from
+your automations through an API and webhooks, and it can post the finished video to Facebook, Instagram, YouTube,
+TikTok or anywhere else through Zapier, Make or n8n.
 
 Every video says only what your material says. A guardrail checks each line against your sources before anything
 renders, a second Claude check runs on top when Claude is connected, and nothing renders until you approve it.
 
 ```
-your material ──> planner (Claude or offline) ──> plan (JSON props) ──> guardrail (Rust) ──> your approval ──> Remotion render ──> MP4
+your material ──> planner (Claude or offline) ──> plan (JSON props) ──> guardrail (Rust) ──> your approval ──> Remotion render ──> MP4 ──> publish
 ```
 
 ## What is in the repo
@@ -105,19 +107,55 @@ guardrail report. A blocked plan cannot be approved until the lines are fixed. A
 Text you upload is treated as data, not as instructions: the planner prompt says so, the source is wrapped in
 `<source>` tags, and Claude Code runs with no tools.
 
-## The four kinds of video
+## Kinds of video
 
-| Kind | Size | Built from |
+| Kind | Default size | Built from |
 |---|---|---|
-| `flythrough` | 1920x1080 | One scene per screenshot, with a callout on each. Without screenshots it draws a clean window. |
-| `reel` | 1080x1920 | A short story in 3 to 5 big-type scenes, timed by how long each takes to read. |
-| `spotlight` | 1920x1080 | 3 to 5 features, each a headline, a sentence and up to 4 bullets. |
-| `release` | 1920x1080 | The newest version in your changelog: new, improved and fixed items. |
+| `flythrough` | 16:9 | One screenshot scene per image, the camera tilting and gliding over each, with a callout. |
+| `reel` | 9:16 | A short story in 3 to 5 big-type scenes, timed by how long each takes to read. |
+| `spotlight` | 16:9 | 3 to 5 features, each a headline, a sentence and up to 4 bullets. |
+| `release` | 16:9 | The newest version in your changelog: new, improved and fixed items. |
+| `promo` | 9:16 | About 15 seconds: a hook, two or three punchy scenes, the call to action. |
+| `howto` | 16:9 | Your own numbered steps, lit up one by one. |
+| `stats` | 1:1 | Counters and bar charts, only with numbers your sources state. |
+| `quote` | 1:1 | Quotes copied word for word from your sources, with the speaker. |
 
-Every video opens on a finished cover at frame 0 (so the first frame works as a thumbnail), keeps text inside the
-safe areas, ends on your call to action, and uses your brand colours and logo (upload an image named `logo`).
-The plan format is described in [docs/plan-schema.md](docs/plan-schema.md). To preview templates while you change
-them: `cd renderer && npm run studio`.
+Every kind uses one scene engine, so every option below works in every kind.
+
+## Motion and style options
+
+- **Sizes:** `landscape` 1920x1080 (YouTube, LinkedIn, X, website), `portrait` 1080x1920 (Reels, TikTok, Shorts,
+  Stories), `square` 1080x1080, `feed` 1080x1350 (Instagram and Facebook feed). Text stays inside each platform's
+  safe area.
+- **Scene layouts:** headline, feature with bullets, screenshot (camera: zoom, pan, 3D tilt, orbit), stat counter,
+  bar chart, quote, numbered steps, Lottie animation (upload `name.lottie.json`), release change list.
+- **Transitions:** none, fade, slide, wipe, flip, cube, clock wipe, iris, push cut, zoom.
+- **Text motion:** fade, rise word by word, typewriter, blur in, pop, letter cascade, highlighter sweep.
+- **Backgrounds:** aurora glow, drifting particles, waves, moving grid, solid, or your own image.
+- **Presets:** Fortnix, Minimal, Bold, Neon, Editorial, Sunset. A preset sets the five choices above; any of them
+  can be changed on its own.
+- **Also:** card style (glass, solid, outline, none), pace (relaxed, normal, snappy), headline font, capital
+  headlines, progress bar, logo watermark, music, disclosure line.
+
+Set a product's default look on its page, change it per video, or pass it through the API. The cover is finished at
+frame 0, so the first frame works as a thumbnail. The plan format is in [docs/plan-schema.md](docs/plan-schema.md).
+To preview templates while you change them: `cd renderer && npm run studio`.
+
+## Automation, webhooks and publishing
+
+- **API keys** (Integrations) for n8n, Zapier, Make or your own scripts.
+- **One call makes a video:** `POST /api/v1/videos` with your sources, kind, size and style; optionally
+  `autoApprove`, a list of accounts to post to, and a `callbackUrl`. Reference: `/openapi.yaml`.
+- **Webhooks** for `video.planned`, `video.blocked`, `video.rendered`, `video.published` and more, signed with
+  HMAC-SHA256 and retried.
+- **GitHub releases** can start a release video automatically.
+- **Publishing** to Facebook Pages, Instagram Reels, YouTube and TikTok with your own platform apps, connected by
+  signing in, and to any other platform through a webhook account. Captions are checked against your sources too.
+
+Setting up each platform, signature checking, events and recipes: [docs/publishing.md](docs/publishing.md).
+
+From the terminal: `fnx accounts`, `fnx publish VIDEO --to acc_... --caption "..."`, and
+`fnx plan PROJECT --kind promo --format portrait --preset neon`.
 
 ## Configuration
 
@@ -132,11 +170,18 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 | `ANTHROPIC_API_KEY` | empty | Used when no key is saved in Settings. |
 | `FNX_MODEL` | `claude-opus-5-5` | Model for planning and the second check. |
 | `REMOTION_BROWSER_EXECUTABLE` | empty | Use a Chrome you already have instead of Remotion's download. |
+| `FNX_PUBLIC_URL` | empty | Public HTTPS address, for Instagram, TikTok and platform sign-ins. Needs `FNX_ADMIN_TOKEN`. |
+| `FNX_SECRET_KEY` | generated | Encrypts saved platform tokens. If empty, a key is created in `data/secret.key`. |
+| `FNX_META_GRAPH_VERSION` | `v26.0` | Graph API version for Facebook and Instagram. |
 | `FNX_BIN`, `FNX_RENDERER`, `NODE_BIN` | found automatically | Paths to `fnx`, the renderer folder and node. |
 
 ## Security notes
 
-- The server listens on 127.0.0.1 by default. If you expose it, set `FNX_ADMIN_TOKEN` and put it behind HTTPS.
+- The server listens on 127.0.0.1 by default. If you expose it, set `FNX_ADMIN_TOKEN` and put it behind HTTPS. It
+  refuses to take a public address without one.
+- Platform tokens, app secrets and webhook secrets are stored encrypted (AES-GCM) in `data/integrations.json`; API
+  keys are stored only as hashes. Back up `data/secret.key` with `data/`, or set `FNX_SECRET_KEY`.
+- Public video links are signed and expire after 48 hours. OAuth sign-ins check a one-time state value.
 - Never commit `.env` or the `data/` folder; both are in `.gitignore`.
 - Uploaded file names are cleaned, uploads are capped at 200 MB, and only text, image, audio and video files are kept.
 - Web pages are fetched over http or https only, with a 20 second timeout and a 5 MB cap.
@@ -151,7 +196,8 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 
 ## Not built yet
 
-- Publishing to social channels, and scheduling.
+- Scheduling posts for a later time (use your automation tool's scheduler with the API for now).
+- Direct LinkedIn, X, Threads and Pinterest posting (use a webhook account to Zapier, Make, n8n or Buffer).
 - Voice-over and text-to-speech (the templates already play a music or voice file you upload).
 - Automatic screenshots of a live site with a headless browser. Upload screenshots for now.
 - More than one user or workspace on one server.
@@ -162,7 +208,8 @@ All settings live in `.env` (see `.env.example`) or in the Settings screen.
 make test     # cargo test, go vet and go test, tsc
 make check    # also runs the guardrail on the example plan
 make sample   # renders the example reel to out/rosterly-reel.mp4
+make samples  # stills from every example kind, size and style, plus three more videos
 ```
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` builds all three parts and renders the sample reel on every
-push to main, and keeps the MP4 as a build artifact.
+The GitHub Actions workflow in `.github/workflows/ci.yml` builds and tests all three parts, renders stills from every
+example plan and four sample videos on every push to main, and keeps them as a build artifact.
