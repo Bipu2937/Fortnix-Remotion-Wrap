@@ -154,6 +154,11 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 input[type="color"] { width: 52px; height: 40px; padding: 3px; cursor: pointer; }
 input[type="checkbox"], input[type="radio"] { width: 18px; min-height: 0; height: 18px; flex: none; accent-color: var(--accent); }
 input[type="file"] { padding: 7px 10px; }
+/* A label holding a tick box and its text: keep them side by side and let the text wrap. */
+label.row { flex-wrap: nowrap; align-items: flex-start; gap: 10px; }
+label.row > input[type="checkbox"], label.row > input[type="radio"] { margin-top: 2px; }
+.checkgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; margin-top: 8px; }
+.checkgrid label { font-weight: 500; overflow-wrap: anywhere; }
 @media (max-width: 900px) { input, textarea, select { font-size: 16px; } } /* no zoom on focus */
 
 button, .btn {
@@ -262,8 +267,15 @@ button.busy::after, .btn.busy::after {
 .vcard .meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 video, img { max-width: 100%; }
 video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 70vh; display: block; }
-.scene { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; margin-bottom: 12px; background: var(--surface-2); }
-.scene .row > * { flex: 1 1 140px; }
+.scene { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; margin: 14px 0 12px; background: var(--surface-2); }
+.scene .row > * { flex: 1 1 110px; }
+.scene-actions { display: flex; gap: 18px; align-items: center; flex: 0 0 auto; }
+.swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.swatches label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) { .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.videos-block > h3 { margin-top: 26px; }
+.videos-block.first > h3 { margin-top: 0; }
+.videos-block.first { margin-bottom: 20px; }
 pre { margin: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; font-size: 12px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog { max-width: min(820px, 94vw); border: 1px solid var(--border) !important; background: var(--surface) !important; color: var(--text) !important; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.4); }

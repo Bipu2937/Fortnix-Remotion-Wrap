@@ -330,7 +330,7 @@ async function viewProjects() {
           h("span", { class: "muted small" }, "Any one of media, website or text is enough.")))),
     h("div", { class: "spread" }, h("h3", { style: "margin:0" }, "Products"),
       h("details", { class: "inline" }, h("summary", { class: "muted small" }, "Add a product without a video"),
-        h("form", { class: "row", style: "margin-top:8px", onsubmit: create }, h("div", { style: "flex:1" }, emptyName),
+        h("form", { class: "row", style: "margin-top:8px", onsubmit: create }, h("div", {}, emptyName),
           h("button", { type: "submit" }, "Add product")))),
     projects.length
       ? h("div", { class: "grid projects", style: "margin-top:12px" }, projects.map((p) =>
@@ -466,9 +466,9 @@ async function viewProject(id) {
     h("h2", {}, "Brand kit"),
     h("label", {}, "Name on screen"), f.name,
     h("label", {}, "Tagline"), f.tagline,
-    h("div", { class: "row", style: "margin-top:12px" },
-      ...["primary", "accent", "background", "text"].map((k) =>
-        h("div", {}, h("label", { style: "margin-top:0" }, k), f[k]))),
+    h("div", { class: "swatches" },
+      ...[["primary", "Main"], ["accent", "Accent"], ["background", "Background"], ["text", "Text"]].map(([k, label]) =>
+        h("div", {}, h("label", { style: "margin-top:0" }, label), f[k]))),
     h("button", { class: "link", style: "color:var(--teal);margin-top:8px", type: "button", onclick: () => {
       const pal = randomPalette();
       for (const k of ["primary", "accent", "background", "text"]) f[k].value = pal[k];
@@ -548,8 +548,9 @@ async function viewProject(id) {
     } }, "Save default look")));
 
   // Videos
-  const videosCard = h("div", {},
-    h("h3", { style: "margin-top:26px" }, "Videos"),
+  const hasVideos = !!(p.videos && p.videos.length);
+  const videosCard = h("div", { class: hasVideos ? "videos-block first" : "videos-block" },
+    h("h3", {}, "Videos"),
     p.videos && p.videos.length
       ? h("div", { class: "grid videos" }, p.videos.map(videoCard))
       : h("p", { class: "muted" }, "No videos yet. Pick a type above and press Plan this video."));
@@ -564,7 +565,7 @@ async function viewProject(id) {
       } }, "Delete product")),
     h("div", { class: "cols" },
       h("div", {}, brandCard, lookCard, rulesCard),
-      h("div", {}, newCard, sourcesCard, assetsCard, videosCard)));
+      h("div", {}, hasVideos ? videosCard : null, newCard, sourcesCard, assetsCard, hasVideos ? null : videosCard)));
 
   if (p.videos && p.videos.some((v) => BUSY.has(v.status))) pollTimer = setTimeout(reload, 3000);
 }
@@ -943,7 +944,7 @@ function planEditor(plan, v) {
     ];
     if (v.kind === "release" && plan.release) {
       const rel = plan.release;
-      parts.push(h("div", { class: "row" }, h("div", { style: "flex:1" }, field("Version", rel, "version")), h("div", { style: "flex:1" }, field("Date", rel, "date"))));
+      parts.push(h("div", { class: "row" }, h("div", {}, field("Version", rel, "version")), h("div", {}, field("Date", rel, "date"))));
       (rel.items || []).forEach((it, i) => {
         const sel = h("select", { onchange: (e) => (it.type = e.target.value) },
           ["new", "improved", "fixed"].map((t) => h("option", { value: t }, t)));
@@ -966,7 +967,7 @@ function planEditor(plan, v) {
       const extra = [];
       if (lay === "stat") {
         s.stat = s.stat || { value: "" };
-        extra.push(h("div", { class: "row" }, h("div", { style: "flex:1" }, field("Number (exactly as in your sources)", s.stat, "value")), h("div", { style: "flex:2" }, field("What it counts", s.stat, "label"))));
+        extra.push(h("div", { class: "row" }, h("div", {}, field("Number (exactly as in your sources)", s.stat, "value")), h("div", { style: "flex:2 1 240px" }, field("What it counts", s.stat, "label"))));
       }
       if (lay === "quote") {
         s.quote = s.quote || { text: "" };
@@ -1006,8 +1007,8 @@ function planEditor(plan, v) {
         s.code = s.code || { code: "" };
         const hl = h("input", { value: (s.code.highlight || []).join(", "), placeholder: "3, 4",
           oninput: (e) => { const n = e.target.value.split(/[ ,]+/).map(Number).filter((x) => x > 0); s.code.highlight = n.length ? n : undefined; } });
-        extra.push(h("div", { class: "row" }, h("div", { style: "flex:1" }, field("File name", s.code, "filename")), h("div", { style: "flex:1" }, field("Language", s.code, "language", { placeholder: "ts" })),
-            h("div", { style: "flex:1" }, h("label", {}, "Highlight lines"), hl)),
+        extra.push(h("div", { class: "row" }, h("div", {}, field("File name", s.code, "filename")), h("div", {}, field("Language", s.code, "language", { placeholder: "ts" })),
+            h("div", {}, h("label", {}, "Highlight lines"), hl)),
           h("div", {}, h("label", {}, "Code, copied from your docs"), h("textarea", { style: "min-height:120px;font-family:ui-monospace,monospace;font-size:13px", oninput: (e) => (s.code.code = e.target.value) }, s.code.code || "")));
       }
       if (lay === "video") extra.push(field("Video clip", s, "video", { placeholder: "asset:clip.mp4" }));
@@ -1019,23 +1020,23 @@ function planEditor(plan, v) {
       extra.push(field("Voice-over (what the narrator says, from your sources)", s, "voiceover", { area: true }));
       parts.push(h("div", { class: "scene" },
         h("div", { class: "spread" }, h("b", {}, `Scene ${i + 1}`),
-          h("div", { class: "row" },
+          h("div", { class: "scene-actions" },
             i > 0 ? h("button", { class: "link", onclick: () => { plan.scenes.splice(i - 1, 0, plan.scenes.splice(i, 1)[0]); draw(); } }, "Up") : null,
             plan.scenes.length > 1 ? h("button", { class: "link", onclick: () => { plan.scenes.splice(i, 1); draw(); } }, "Remove") : null)),
-        h("div", { class: "row" }, h("div", { style: "flex:1" }, h("label", {}, "Layout"), layout), h("div", { style: "flex:1" }, h("label", {}, "Camera"), camera),
-          h("div", { style: "flex:1" }, field("Seconds", s, "seconds", { placeholder: "auto" }))),
+        h("div", { class: "row" }, h("div", {}, h("label", {}, "Layout"), layout), h("div", {}, h("label", {}, "Camera"), camera),
+          h("div", {}, field("Seconds", s, "seconds", { placeholder: "auto" }))),
         field("Headline", s, "headline"),
         ["quote", "stat", "chart", "terminal", "code", "audiogram"].includes(lay) ? null : field("Body", s, "body", { area: true }),
         ...extra,
         lay === "feature" || lay === "steps" || lay === "auto" || lay === "kinetic" ? h("div", {}, h("label", {}, lay === "steps" ? "Steps, in order" : lay === "kinetic" ? "Phrases, one per line" : "Bullets"), bullets) : null,
         lay === "screenshot" || lay === "auto" || lay === "feature" ? h("div", { class: "row" },
-          h("div", { style: "flex:1" }, field("Image", s, "image", { placeholder: "asset:screenshot.png" })),
-          h("div", { style: "flex:1" }, field("Caption", s, "caption"))) : null));
+          h("div", {}, field("Image", s, "image", { placeholder: "asset:screenshot.png" })),
+          h("div", {}, field("Caption", s, "caption"))) : null));
     });
     parts.push(h("button", { class: "link", style: "color:var(--teal)", onclick: () => { plan.scenes = plan.scenes || []; plan.scenes.push({ headline: "" }); draw(); } }, "Add a scene"));
     if (plan.cta) parts.push(h("div", { class: "row" },
-      h("div", { style: "flex:1" }, field("Call to action", plan.cta, "text")),
-      h("div", { style: "flex:1" }, field("Link shown", plan.cta, "url"))));
+      h("div", {}, field("Call to action", plan.cta, "text")),
+      h("div", {}, field("Link shown", plan.cta, "url"))));
     parts.push(h("details", { style: "margin-top:14px" }, h("summary", { class: "muted small" }, "Raw props (advanced)"),
       h("textarea", { style: "min-height:220px;font-family:ui-monospace,monospace;font-size:12px", onchange: (e) => {
         try {
@@ -1252,7 +1253,7 @@ async function viewIntegrations() {
         await api("DELETE", "/keys/" + k.id).catch((e) => toast(e.message, true));
         reload();
       } }, "Delete")))) : null,
-    h("div", { class: "row", style: "margin-top:10px" }, h("div", { style: "flex:1" }, keyName),
+    h("div", { class: "row", style: "margin-top:10px" }, h("div", {}, keyName),
       h("button", { onclick: async () => {
         try { const r = await api("POST", "/keys", { name: keyName.value }); showSecret("New API key", r.key, r.note); } catch (e) { toast(e.message, true); }
       } }, "Create key")));
@@ -1280,7 +1281,7 @@ async function viewIntegrations() {
           reload();
         } }, "Delete"))))) : null,
     h("label", {}, "Address"), whUrl,
-    h("div", { class: "row", style: "margin-top:8px" }, evBoxes.map(({ e, c }) => h("label", { class: "row", style: "margin:0;gap:4px;color:var(--text);font-size:13px" }, c, e))),
+    h("div", { class: "checkgrid" }, evBoxes.map(({ e, c }) => h("label", { class: "row", style: "margin:0;gap:6px;color:var(--text);font-size:13px" }, c, e))),
     h("div", { style: "margin-top:12px" }, h("button", { onclick: async () => {
       const chosen = evBoxes.filter((x) => x.c.checked).map((x) => x.e);
       try {
