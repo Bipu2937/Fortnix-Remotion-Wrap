@@ -100,8 +100,26 @@ pub struct Report {
 
 // Keys whose values are not on-screen text.
 const SKIP_KEYS: &[&str] = &[
-    "image", "logo", "music", "voice", "assetBase", "primary", "accent", "background", "fontFamily",
-    "kind", "type", "musicVolume", "sceneSeconds", "id",
+    "image",
+    "logo",
+    "music",
+    "voice",
+    "assetBase",
+    "primary",
+    "accent",
+    "background",
+    "fontFamily",
+    "kind",
+    "type",
+    "musicVolume",
+    "sceneSeconds",
+    "id",
+    "format",
+    "style",
+    "layout",
+    "camera",
+    "lottie",
+    "seconds",
 ];
 
 fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
@@ -111,7 +129,10 @@ fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
 fn number_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     // currency? digits (with , or . groups) then an optional unit.
-    re(&R, r"(?i)(?P<cur>[$€£¥]|aud|usd)?\s?(?P<num>\d[\d,]*(?:\.\d+)?)\s?(?P<unit>%|x\b|k\b|m\b|\+)?")
+    re(
+        &R,
+        r"(?i)(?P<cur>[$€£¥]|aud|usd)?\s?(?P<num>\d[\d,]*(?:\.\d+)?)\s?(?P<unit>%|x\b|k\b|m\b|\+)?",
+    )
 }
 
 fn version_re() -> &'static Regex {
@@ -121,7 +142,10 @@ fn version_re() -> &'static Regex {
 
 fn domain_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b")
+    re(
+        &R,
+        r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b",
+    )
 }
 
 fn quote_re() -> &'static Regex {
@@ -149,14 +173,20 @@ struct NumTok {
 fn numbers(s: &str) -> Vec<(NumTok, String)> {
     let mut out = Vec::new();
     for c in number_re().captures_iter(s) {
-        let raw = c.get(0).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+        let raw = c
+            .get(0)
+            .map(|m| m.as_str().trim().to_string())
+            .unwrap_or_default();
         let num = c.name("num").map(|m| m.as_str()).unwrap_or("");
         let value = num.replace(',', "");
         let value = value.trim_end_matches('.').to_string();
         out.push((
             NumTok {
                 currency: c.name("cur").is_some(),
-                unit: c.name("unit").map(|m| m.as_str().to_lowercase()).unwrap_or_default(),
+                unit: c
+                    .name("unit")
+                    .map(|m| m.as_str().to_lowercase())
+                    .unwrap_or_default(),
                 value,
             },
             raw,
@@ -182,15 +212,25 @@ fn contains_term(haystack: &str, term: &str) -> bool {
         return false;
     }
     // Whole-word match where the term starts/ends with a word character.
-    let starts_word = t.chars().next().map(|c| c.is_alphanumeric()).unwrap_or(false);
-    let ends_word = t.chars().last().map(|c| c.is_alphanumeric()).unwrap_or(false);
+    let starts_word = t
+        .chars()
+        .next()
+        .map(|c| c.is_alphanumeric())
+        .unwrap_or(false);
+    let ends_word = t
+        .chars()
+        .last()
+        .map(|c| c.is_alphanumeric())
+        .unwrap_or(false);
     let pat = format!(
         "{}{}{}",
         if starts_word { r"\b" } else { "" },
         regex::escape(&t),
         if ends_word { r"\b" } else { "" }
     );
-    Regex::new(&pat).map(|r| r.is_match(haystack)).unwrap_or(false)
+    Regex::new(&pat)
+        .map(|r| r.is_match(haystack))
+        .unwrap_or(false)
 }
 
 /// Collect (path, text) for every on-screen string in the plan.
@@ -216,7 +256,11 @@ pub fn texts(plan: &Value) -> Vec<(String, String)> {
                     if parent == "brand" && k == "text" {
                         continue;
                     }
-                    let p = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+                    let p = if path.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{path}.{k}")
+                    };
                     walk(x, p, k, out);
                 }
             }
@@ -242,34 +286,88 @@ pub fn check(plan: &Value, corpus: &str, rules: &Rules) -> Report {
 
     let mut issues = Vec::new();
     let mut push = |sev: Severity, rule: &str, path: &str, text: &str, detail: String| {
-        issues.push(Issue { severity: sev, rule: rule.into(), path: path.into(), text: text.into(), detail });
+        issues.push(Issue {
+            severity: sev,
+            rule: rule.into(),
+            path: path.into(),
+            text: text.into(),
+            detail,
+        });
     };
 
+    // A bare {"caption": "..."} checks one piece of copy, such as a social post.
+    let caption_only = plan.get("props").is_none()
+        && plan.get("title").is_none()
+        && plan.get("caption").map(|c| c.is_string()).unwrap_or(false);
     let props = plan.get("props").unwrap_or(plan);
     if corpus_n.trim().is_empty() {
         push(Severity::Error, "empty-corpus", "", "", "There is no source text, so no claim can be checked. Add your website, docs or changelog first.".into());
     }
-    match props.get("title").and_then(|t| t.as_str()) {
-        Some(t) if !t.trim().is_empty() => {}
-        _ => push(Severity::Error, "schema", "props.title", "", "The plan needs a title (it is the cover frame).".into()),
-    }
-    let kind = plan.get("kind").and_then(|k| k.as_str()).unwrap_or("");
-    let scenes = props.get("scenes").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0);
-    if kind != "release" && scenes == 0 {
-        push(Severity::Error, "schema", "props.scenes", "", "The plan needs at least one scene.".into());
-    }
-    if kind == "release" && props.pointer("/release/items").and_then(|i| i.as_array()).map(|a| a.is_empty()).unwrap_or(true) {
-        push(Severity::Error, "schema", "props.release.items", "", "A release video needs at least one change.".into());
+    if !caption_only {
+        match props.get("title").and_then(|t| t.as_str()) {
+            Some(t) if !t.trim().is_empty() => {}
+            _ => push(
+                Severity::Error,
+                "schema",
+                "props.title",
+                "",
+                "The plan needs a title (it is the cover frame).".into(),
+            ),
+        }
+        let kind = plan
+            .get("kind")
+            .and_then(|k| k.as_str())
+            .or_else(|| props.get("kind").and_then(|k| k.as_str()))
+            .unwrap_or("");
+        let scenes = props
+            .get("scenes")
+            .and_then(|s| s.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        if kind != "release" && scenes == 0 {
+            push(
+                Severity::Error,
+                "schema",
+                "props.scenes",
+                "",
+                "The plan needs at least one scene.".into(),
+            );
+        }
+        if kind == "release"
+            && props
+                .pointer("/release/items")
+                .and_then(|i| i.as_array())
+                .map(|a| a.is_empty())
+                .unwrap_or(true)
+        {
+            push(
+                Severity::Error,
+                "schema",
+                "props.release.items",
+                "",
+                "A release video needs at least one change.".into(),
+            );
+        }
     }
 
     let strings = texts(props);
     for (path, text) in &strings {
         let path = format!("props.{path}");
         let tn = normalise(text);
-        let allowed = |s: &str| allow.iter().any(|a| a.contains(s) || s.contains(a.as_str()));
+        let allowed = |s: &str| {
+            allow
+                .iter()
+                .any(|a| a.contains(s) || s.contains(a.as_str()))
+        };
 
         if has_emoji(text) {
-            push(Severity::Error, "no-emoji", &path, text, "Emoji are not allowed in videos.".into());
+            push(
+                Severity::Error,
+                "no-emoji",
+                &path,
+                text,
+                "Emoji are not allowed in videos.".into(),
+            );
         }
 
         // Versions first, so "1.4" is not also judged as a number.
@@ -278,7 +376,13 @@ pub fn check(plan: &Value, corpus: &str, rules: &Rules) -> Report {
             let v = m.as_str().trim_start_matches('v').to_string();
             seen_versions.insert(v.clone());
             if !corpus_n.contains(&v) && !allowed(&v) {
-                push(Severity::Error, "version", &path, text, format!("Version \"{}\" is not in the source text.", m.as_str()));
+                push(
+                    Severity::Error,
+                    "version",
+                    &path,
+                    text,
+                    format!("Version \"{}\" is not in the source text.", m.as_str()),
+                );
             }
         }
 
@@ -287,15 +391,31 @@ pub fn check(plan: &Value, corpus: &str, rules: &Rules) -> Report {
                 continue;
             }
             let found = if tok.currency || tok.unit == "%" {
-                corpus_nums.iter().any(|c| c.value == tok.value && c.currency == tok.currency && (tok.unit != "%" || c.unit == "%"))
+                corpus_nums.iter().any(|c| {
+                    c.value == tok.value
+                        && c.currency == tok.currency
+                        && (tok.unit != "%" || c.unit == "%")
+                })
             } else {
                 corpus_values.contains(&tok.value)
             };
             if !found {
-                let small = !tok.currency && tok.unit.is_empty() && tok.value.parse::<f64>().map(|n| n <= 10.0).unwrap_or(false);
-                let what = if tok.currency { "Price" } else if tok.unit == "%" { "Percentage" } else { "Number" };
+                let small = !tok.currency
+                    && tok.unit.is_empty()
+                    && tok.value.parse::<f64>().map(|n| n <= 10.0).unwrap_or(false);
+                let what = if tok.currency {
+                    "Price"
+                } else if tok.unit == "%" {
+                    "Percentage"
+                } else {
+                    "Number"
+                };
                 push(
-                    if small { Severity::Warning } else { Severity::Error },
+                    if small {
+                        Severity::Warning
+                    } else {
+                        Severity::Error
+                    },
                     if tok.currency { "price" } else { "number" },
                     &path,
                     text,
@@ -311,37 +431,99 @@ pub fn check(plan: &Value, corpus: &str, rules: &Rules) -> Report {
                 continue;
             }
             if !corpus_n.contains(d) && !allowed(d) {
-                push(Severity::Error, "domain", &path, text, format!("Web address \"{d}\" is not in the source text."));
+                push(
+                    Severity::Error,
+                    "domain",
+                    &path,
+                    text,
+                    format!("Web address \"{d}\" is not in the source text."),
+                );
+            }
+        }
+
+        // A quote scene must be copied word for word from the sources.
+        if path.ends_with(".quote.text") {
+            let q =
+                normalise(text.trim_matches(|c| c == '"' || c == '\u{201C}' || c == '\u{201D}'));
+            if !corpus_n.contains(&q) {
+                push(
+                    Severity::Error,
+                    "quote",
+                    &path,
+                    text,
+                    "This quote does not appear word for word in the source text.".into(),
+                );
             }
         }
 
         for c in quote_re().captures_iter(text) {
             let q = normalise(&c[1]);
             if !corpus_n.contains(&q) {
-                push(Severity::Error, "quote", &path, text, format!("Quoted words \"{}\" do not appear word for word in the source text.", &c[1]));
+                push(
+                    Severity::Error,
+                    "quote",
+                    &path,
+                    text,
+                    format!(
+                        "Quoted words \"{}\" do not appear word for word in the source text.",
+                        &c[1]
+                    ),
+                );
             }
         }
 
         for term in &deny {
-            if contains_term(&tn, term) && !contains_term(&corpus_n, term) && !allowed(&normalise(term)) {
-                push(Severity::Error, "deny-term", &path, text, format!("\"{term}\" is a claim the source text does not make."));
+            if contains_term(&tn, term)
+                && !contains_term(&corpus_n, term)
+                && !allowed(&normalise(term))
+            {
+                push(
+                    Severity::Error,
+                    "deny-term",
+                    &path,
+                    text,
+                    format!("\"{term}\" is a claim the source text does not make."),
+                );
             }
         }
 
         for comp in &rules.competitors {
             if contains_term(&tn, comp) && !contains_term(&corpus_n, comp) {
-                push(Severity::Error, "competitor", &path, text, format!("Competitor \"{comp}\" is named, but the source text does not mention it."));
+                push(
+                    Severity::Error,
+                    "competitor",
+                    &path,
+                    text,
+                    format!(
+                        "Competitor \"{comp}\" is named, but the source text does not mention it."
+                    ),
+                );
             }
         }
 
         if path.ends_with(".headline") && text.chars().count() > 60 {
-            push(Severity::Warning, "length", &path, text, "Headline is long for a video (over 60 characters).".into());
+            push(
+                Severity::Warning,
+                "length",
+                &path,
+                text,
+                "Headline is long for a video (over 60 characters).".into(),
+            );
         }
     }
 
-    let errors = issues.iter().filter(|i| i.severity == Severity::Error).count();
+    let errors = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
     let warnings = issues.len() - errors;
-    Report { ok: errors == 0, checked_strings: strings.len(), errors, warnings, issues }
+    Report {
+        ok: errors == 0,
+        checked_strings: strings.len(),
+        errors,
+        warnings,
+        issues,
+    }
 }
 
 #[cfg(test)]
@@ -359,86 +541,218 @@ mod tests {
 
     #[test]
     fn clean_plan_passes() {
-        let r = check(&plan(json!([{"headline":"Plans from $29 per month","body":"98% approved same day. Works with Xero."}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(
+                json!([{"headline":"Plans from $29 per month","body":"98% approved same day. Works with Xero."}]),
+            ),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(r.ok, "{:?}", r.issues);
     }
 
     #[test]
+    fn style_and_layout_fields_are_not_checked() {
+        let mut p = plan(
+            json!([{"layout":"stat","headline":"Approved same day","stat":{"value":"98%","label":"of timesheets"},"camera":"tilt","seconds":4}]),
+        );
+        p["props"]["style"] =
+            json!({"preset":"neon","transition":"iris","headingFont":"Best Font 2000"});
+        p["props"]["format"] = json!("square");
+        let r = check(&p, CORPUS, &Rules::default());
+        assert!(r.ok, "{:?}", r.issues);
+    }
+
+    #[test]
+    fn stat_and_chart_numbers_are_checked() {
+        let r = check(
+            &plan(
+                json!([{"layout":"chart","headline":"Results","chart":{"items":[{"label":"Approved same day","value":"99%"}]}}]),
+            ),
+            CORPUS,
+            &Rules::default(),
+        );
+        assert!(!r.ok);
+        assert!(r
+            .issues
+            .iter()
+            .any(|i| i.path.contains("chart.items[0].value")));
+    }
+
+    #[test]
+    fn quote_scene_must_be_verbatim() {
+        let ok = check(
+            &plan(
+                json!([{"layout":"quote","headline":"Customers","quote":{"text":"Rosters in minutes, not hours"}}]),
+            ),
+            CORPUS,
+            &Rules::default(),
+        );
+        assert!(ok.ok, "{:?}", ok.issues);
+        let bad = check(
+            &plan(
+                json!([{"layout":"quote","headline":"Customers","quote":{"text":"Rosters in seconds, not hours"}}]),
+            ),
+            CORPUS,
+            &Rules::default(),
+        );
+        assert!(bad.issues.iter().any(|i| i.rule == "quote"));
+    }
+
+    #[test]
+    fn caption_only_checks_the_text() {
+        let ok = check(
+            &json!({"caption":"Plans start at $29 per month. Visit fortnix.com.au #rostering"}),
+            CORPUS,
+            &Rules::default(),
+        );
+        assert!(ok.ok, "{:?}", ok.issues);
+        let bad = check(
+            &json!({"caption":"The best rostering app, free trial today"}),
+            CORPUS,
+            &Rules::default(),
+        );
+        assert!(!bad.ok);
+    }
+
+    #[test]
     fn invented_price_fails() {
-        let r = check(&plan(json!([{"headline":"Only $19 a month"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"Only $19 a month"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(!r.ok);
         assert!(r.issues.iter().any(|i| i.rule == "price"));
     }
 
     #[test]
     fn number_without_currency_does_not_match_price() {
-        let r = check(&plan(json!([{"headline":"Save $98 today"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"Save $98 today"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(r.issues.iter().any(|i| i.rule == "price"));
     }
 
     #[test]
     fn invented_percentage_fails() {
-        let r = check(&plan(json!([{"headline":"50% faster payroll"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"50% faster payroll"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(!r.ok);
     }
 
     #[test]
     fn deny_terms_and_superlatives() {
-        let r = check(&plan(json!([{"headline":"The best rostering app, free trial"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"The best rostering app, free trial"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         let rules: Vec<_> = r.issues.iter().map(|i| i.rule.as_str()).collect();
         assert_eq!(rules.iter().filter(|r| **r == "deny-term").count(), 2);
         // "best" inside another word is fine.
-        let r = check(&plan(json!([{"headline":"Bestow rosters"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"Bestow rosters"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(r.ok, "{:?}", r.issues);
     }
 
     #[test]
     fn emoji_fails() {
-        let r = check(&plan(json!([{"headline":"Rosters \u{1F680}"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"Rosters \u{1F680}"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(r.issues.iter().any(|i| i.rule == "no-emoji"));
     }
 
     #[test]
     fn version_and_domain() {
-        let ok = check(&plan(json!([{"headline":"New in v1.4","body":"See fortnix.com.au"}])), CORPUS, &Rules::default());
+        let ok = check(
+            &plan(json!([{"headline":"New in v1.4","body":"See fortnix.com.au"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(ok.ok, "{:?}", ok.issues);
-        let bad = check(&plan(json!([{"headline":"New in v2.0","body":"See fortnix.io"}])), CORPUS, &Rules::default());
+        let bad = check(
+            &plan(json!([{"headline":"New in v2.0","body":"See fortnix.io"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         let rules: Vec<_> = bad.issues.iter().map(|i| i.rule.as_str()).collect();
-        assert!(rules.contains(&"version") && rules.contains(&"domain"), "{rules:?}");
+        assert!(
+            rules.contains(&"version") && rules.contains(&"domain"),
+            "{rules:?}"
+        );
     }
 
     #[test]
     fn quotes_must_be_verbatim() {
-        let ok = check(&plan(json!([{"headline":"\u{201C}Rosters in minutes, not hours\u{201D}"}])), CORPUS, &Rules::default());
+        let ok = check(
+            &plan(json!([{"headline":"\u{201C}Rosters in minutes, not hours\u{201D}"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(ok.ok, "{:?}", ok.issues);
-        let bad = check(&plan(json!([{"headline":"\"Saved us ten hours a week\""}])), CORPUS, &Rules::default());
+        let bad = check(
+            &plan(json!([{"headline":"\"Saved us ten hours a week\""}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(bad.issues.iter().any(|i| i.rule == "quote"));
     }
 
     #[test]
     fn competitors() {
-        let rules = Rules { competitors: vec!["Deputy".into(), "Xero".into()], ..Default::default() };
-        let r = check(&plan(json!([{"headline":"Better than Deputy","body":"Works with Xero"}])), CORPUS, &rules);
+        let rules = Rules {
+            competitors: vec!["Deputy".into(), "Xero".into()],
+            ..Default::default()
+        };
+        let r = check(
+            &plan(json!([{"headline":"Better than Deputy","body":"Works with Xero"}])),
+            CORPUS,
+            &rules,
+        );
         let c: Vec<_> = r.issues.iter().filter(|i| i.rule == "competitor").collect();
         assert_eq!(c.len(), 1);
     }
 
     #[test]
     fn brand_colour_is_not_copy() {
-        let r = check(&plan(json!([{"headline":"Works with Xero"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"Works with Xero"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(!r.issues.iter().any(|i| i.text == "#FFFFFF"));
     }
 
     #[test]
     fn small_numbers_warn_only() {
-        let r = check(&plan(json!([{"headline":"3 steps to a roster"}])), CORPUS, &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"3 steps to a roster"}])),
+            CORPUS,
+            &Rules::default(),
+        );
         assert!(r.ok);
         assert_eq!(r.warnings, 1);
     }
 
     #[test]
     fn empty_corpus_fails_closed() {
-        let r = check(&plan(json!([{"headline":"Rosters"}])), "", &Rules::default());
+        let r = check(
+            &plan(json!([{"headline":"Rosters"}])),
+            "",
+            &Rules::default(),
+        );
         assert!(!r.ok);
     }
 }

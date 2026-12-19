@@ -91,12 +91,19 @@ func main() {
 		EnvAPIKey:   os.Getenv("ANTHROPIC_API_KEY"),
 		EnvBackend:  os.Getenv("FNX_BACKEND"),
 		EnvModel:    os.Getenv("FNX_MODEL"),
+		EnvPublic:   os.Getenv("FNX_PUBLIC_URL"),
 	}
 	token := os.Getenv("FNX_ADMIN_TOKEN")
+	if strings.TrimSpace(os.Getenv("FNX_PUBLIC_URL")) != "" && token == "" {
+		log.Fatal("FNX_PUBLIC_URL is set but FNX_ADMIN_TOKEN is not. A server the internet can reach needs an admin token; set one in .env.")
+	}
 
 	st, err := store.Open(*dataDir)
 	if err != nil {
 		log.Fatalf("opening data folder: %v", err)
+	}
+	if st.Settings().PublicURL != "" && token == "" {
+		log.Fatal("Settings has a public address but FNX_ADMIN_TOKEN is not set. Set FNX_ADMIN_TOKEN, or clear publicUrl in data/settings.json.")
 	}
 	run := pipeline.New(cfg, st)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

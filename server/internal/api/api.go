@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/ingest"
@@ -28,10 +29,13 @@ type Server struct {
 	token   string
 	web     fs.FS
 	version string
+
+	mu     sync.Mutex
+	states map[string]oauthState // OAuth sign-ins in progress
 }
 
 func New(st *store.Store, run *pipeline.Runner, token string, web fs.FS, version string) *Server {
-	return &Server{st: st, run: run, token: token, web: web, version: version}
+	return &Server{st: st, run: run, token: token, web: web, version: version, states: map[string]oauthState{}}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -64,19 +68,30 @@ func decode(r *http.Request, v any) error {
 // <video> tag can load them.
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token == "" || r.URL.Path == "/api/health" {
+		// Routes that are public, or check their own signature or state.
+		p := r.URL.Path
+		if p == "/api/health" || strings.HasPrefix(p, "/api/oauth/") && strings.HasSuffix(p, "/callback") || strings.HasPrefix(p, "/api/v1/hooks/") {
 			next.ServeHTTP(w, r)
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if got == "" {
+			got = r.Header.Get("X-Api-Key")
+		}
 		if got == "" && r.Method == http.MethodGet {
 			got = r.URL.Query().Get("token")
 		}
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
-			fail(w, http.StatusUnauthorized, "admin token required")
+		// API keys always work. With no admin token set, the server is open
+		// to anyone who can reach it (it listens on 127.0.0.1 by default).
+		if got != "" && s.st.CheckAPIKey(got) {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if s.token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		fail(w, http.StatusUnauthorized, "admin token or API key required")
 	})
 }
 
@@ -100,15 +115,43 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/projects/{id}/videos", s.createVideo)
 	api.HandleFunc("GET /api/videos/{id}", s.getVideo)
 	api.HandleFunc("PUT /api/videos/{id}/plan", s.putPlan)
+	api.HandleFunc("PATCH /api/videos/{id}", s.patchVideo)
 	api.HandleFunc("POST /api/videos/{id}/approve", s.approve)
 	api.HandleFunc("POST /api/videos/{id}/render", s.render)
 	api.HandleFunc("POST /api/videos/{id}/replan", s.replan)
 	api.HandleFunc("DELETE /api/videos/{id}", s.deleteVideo)
 	api.HandleFunc("GET /api/videos/{id}/file", s.videoFile)
 	api.HandleFunc("GET /api/videos/{id}/thumb", s.videoThumb)
+	api.HandleFunc("POST /api/videos/{id}/publish", s.publishVideo)
+	api.HandleFunc("GET /api/videos/{id}/caption", s.defaultCaption)
+
+	api.HandleFunc("GET /api/options", s.options)
+	api.HandleFunc("GET /api/integrations", s.getIntegrations)
+	api.HandleFunc("PUT /api/integrations/apps", s.putApps)
+	api.HandleFunc("POST /api/integrations/github-secret", s.rotateGitHubSecret)
+	api.HandleFunc("POST /api/keys", s.createKey)
+	api.HandleFunc("DELETE /api/keys/{id}", s.deleteKey)
+	api.HandleFunc("POST /api/webhooks", s.createWebhook)
+	api.HandleFunc("PATCH /api/webhooks/{id}", s.patchWebhook)
+	api.HandleFunc("DELETE /api/webhooks/{id}", s.deleteWebhook)
+	api.HandleFunc("POST /api/webhooks/{id}/test", s.testWebhook)
+	api.HandleFunc("POST /api/accounts", s.createAccount)
+	api.HandleFunc("PATCH /api/accounts/{id}", s.patchAccount)
+	api.HandleFunc("DELETE /api/accounts/{id}", s.deleteAccount)
+	api.HandleFunc("GET /api/oauth/{provider}/start", s.oauthStart)
+	api.HandleFunc("GET /api/oauth/{provider}/callback", s.oauthCallback)
+
+	// Automation API (stable, versioned).
+	api.HandleFunc("POST /api/v1/videos", s.v1CreateVideo)
+	api.HandleFunc("GET /api/v1/videos/{id}", s.v1GetVideo)
+	api.HandleFunc("POST /api/v1/videos/{id}/approve", s.v1Approve)
+	api.HandleFunc("POST /api/v1/videos/{id}/publish", s.publishVideo)
+	api.HandleFunc("GET /api/v1/accounts", s.v1Accounts)
+	api.HandleFunc("POST /api/v1/hooks/github/{project}", s.githubHook)
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.auth(api))
+	mux.HandleFunc("GET /media/{file}", s.publicMedia)
 	mux.Handle("/", s.static())
 	return logRequests(securityHeaders(mux))
 }
@@ -169,6 +212,8 @@ type settingsView struct {
 	ClaudePath   string `json:"claudePath"`
 	Autopilot    bool   `json:"autopilot"`
 	Disclosure   string `json:"disclosure"`
+	PublicURL    string `json:"publicUrl"`
+	TokenSet     bool   `json:"adminTokenSet"`
 	APIKeySet    bool   `json:"apiKeySet"`
 	APIKeySource string `json:"apiKeySource"` // settings, env, none
 	APIKeyHint   string `json:"apiKeyHint"`
@@ -188,7 +233,7 @@ func (s *Server) view() settingsView {
 		hint = k[:7] + "..." + k[len(k)-4:]
 	}
 	return settingsView{Backend: merged.Backend, Model: merged.Model, ClaudePath: merged.ClaudePath, Autopilot: merged.Autopilot,
-		Disclosure: merged.Disclosure, APIKeySet: merged.AnthropicAPIKey != "", APIKeySource: src, APIKeyHint: hint}
+		Disclosure: merged.Disclosure, PublicURL: merged.PublicURL, TokenSet: s.token != "", APIKeySet: merged.AnthropicAPIKey != "", APIKeySource: src, APIKeyHint: hint}
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.view()) }
@@ -200,6 +245,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		ClaudePath  *string `json:"claudePath"`
 		Autopilot   *bool   `json:"autopilot"`
 		Disclosure  *string `json:"disclosure"`
+		PublicURL   *string `json:"publicUrl"`
 		APIKey      *string `json:"apiKey"` // "" clears it
 		ClearAPIKey bool    `json:"clearApiKey"`
 	}
@@ -228,6 +274,20 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Disclosure != nil {
 		cur.Disclosure = strings.TrimSpace(*in.Disclosure)
+	}
+	if in.PublicURL != nil {
+		u := strings.TrimRight(strings.TrimSpace(*in.PublicURL), "/")
+		if u != "" {
+			if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+				fail(w, 400, "the public address must start with https://")
+				return
+			}
+			if s.token == "" {
+				fail(w, 400, "set FNX_ADMIN_TOKEN and restart before giving this server a public address; without it anyone on the internet could use it")
+				return
+			}
+		}
+		cur.PublicURL = u
 	}
 	if in.APIKey != nil && strings.TrimSpace(*in.APIKey) != "" {
 		k := strings.TrimSpace(*in.APIKey)
@@ -340,9 +400,10 @@ func mergeBrand(dst *store.Brand, in store.Brand) {
 
 func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name  *string      `json:"name"`
-		Brand *store.Brand `json:"brand"`
-		Rules *store.Rules `json:"rules"`
+		Name     *string              `json:"name"`
+		Brand    *store.Brand         `json:"brand"`
+		Rules    *store.Rules         `json:"rules"`
+		Defaults *store.VideoDefaults `json:"defaults"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, 400, err.Error())
@@ -357,6 +418,12 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Rules != nil {
 			p.Rules = *in.Rules
+		}
+		if in.Defaults != nil {
+			if err := checkVideoOptions("", in.Defaults.Format, in.Defaults.Style); err != nil {
+				return err
+			}
+			p.Defaults = store.VideoDefaults{Format: in.Defaults.Format, Style: cleanStyle(in.Defaults.Style)}
 		}
 		return nil
 	})
@@ -554,18 +621,20 @@ func (s *Server) deleteAsset(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createVideo(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Kind  string `json:"kind"`
-		Brief string `json:"brief"`
+		Kind   string         `json:"kind"`
+		Brief  string         `json:"brief"`
+		Format string         `json:"format"`
+		Style  map[string]any `json:"style"`
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
-	if _, ok := planner.Kinds[in.Kind]; !ok {
-		fail(w, 400, "kind must be flythrough, reel, spotlight or release")
+	if err := checkVideoOptions(in.Kind, in.Format, in.Style); err != nil {
+		fail(w, 400, err.Error())
 		return
 	}
-	v, err := s.st.CreateVideo(r.PathValue("id"), in.Kind, strings.TrimSpace(in.Brief))
+	v, err := s.st.CreateVideo(r.PathValue("id"), store.NewVideo{Kind: in.Kind, Brief: strings.TrimSpace(in.Brief), Format: in.Format, Style: cleanStyle(in.Style), Origin: "web"})
 	if err != nil {
 		errCode(w, err)
 		return
@@ -595,6 +664,55 @@ func (s *Server) putPlan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		errCode(w, err)
 		return
+	}
+	writeJSON(w, 200, v)
+}
+
+// patchVideo changes a video's size and style. The plan is checked again,
+// so an approved video goes back to waiting for approval.
+func (s *Server) patchVideo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Format *string         `json:"format"`
+		Style  *map[string]any `json:"style"`
+	}
+	if err := decode(r, &in); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	f, st := "", map[string]any(nil)
+	if in.Format != nil {
+		f = *in.Format
+	}
+	if in.Style != nil {
+		st = *in.Style
+	}
+	if err := checkVideoOptions("", f, st); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	v, err := s.st.UpdateVideo(r.PathValue("id"), func(v *store.Video) error {
+		if v.Status == store.StatusQueued || v.Status == store.StatusRendering || v.Status == store.StatusPlanning {
+			return errors.New("video is busy")
+		}
+		if in.Format != nil {
+			v.Format = f
+		}
+		if in.Style != nil {
+			v.Style = cleanStyle(st)
+		}
+		return nil
+	})
+	if err != nil {
+		errCode(w, err)
+		return
+	}
+	if len(v.Plan) > 0 {
+		var props map[string]any
+		_ = json.Unmarshal(v.Plan, &props)
+		if v, err = s.run.Replan(r.Context(), v.ID, props); err != nil {
+			errCode(w, err)
+			return
+		}
 	}
 	writeJSON(w, 200, v)
 }

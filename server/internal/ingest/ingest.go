@@ -95,6 +95,9 @@ func FetchURL(ctx context.Context, raw string) (title, text string, err error) {
 
 // IsText reports whether an uploaded file should become source text.
 func IsText(name string) bool {
+	if strings.HasSuffix(strings.ToLower(name), ".lottie.json") {
+		return false // a Lottie animation, kept as an asset
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md", ".markdown", ".txt", ".csv", ".json", ".html", ".htm", ".rst", ".yaml", ".yml":
 		return true

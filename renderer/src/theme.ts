@@ -35,6 +35,11 @@ export const sampleProps: VideoProps = {
       body: "Managers approve timesheets in one place and export them to Xero.",
       caption: "Xero export",
     },
+    {
+      layout: "steps",
+      headline: "Pay day in three steps",
+      bullets: ["Approve timesheets", "Check the wage cost", "Export to Xero"],
+    },
   ],
   cta: { text: "Visit rosterly.example.com", url: "rosterly.example.com" },
   release: {
@@ -51,9 +56,11 @@ export const sampleProps: VideoProps = {
   disclosure: "",
 };
 
+/** Fills in only what a template cannot work without. Content never comes from the sample. */
 export const withDefaults = (p: Partial<VideoProps>): VideoProps => ({
-  ...sampleProps,
   ...p,
+  title: p.title ?? "",
   brand: { ...fortnixBrand, ...(p.brand ?? {}) },
-  scenes: p.scenes && p.scenes.length ? p.scenes : sampleProps.scenes,
+  style: { ...(p.style ?? {}) },
+  scenes: Array.isArray(p.scenes) ? p.scenes : [],
 });

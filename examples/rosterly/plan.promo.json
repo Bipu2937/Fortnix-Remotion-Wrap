@@ -1,0 +1,16 @@
+{
+  "kind": "promo",
+  "props": {
+    "format": "portrait",
+    "style": { "preset": "sunset", "progressBar": true },
+    "brand": { "name": "Rosterly", "primary": "#14E0C8", "accent": "#8B5CF6", "background": "#0A0F24", "text": "#F5F7FF" },
+    "title": "Rosters in ten minutes",
+    "subtitle": "Rostering and timesheets for cafes and small shops",
+    "scenes": [
+      { "layout": "headline", "headline": "Build the roster" },
+      { "layout": "headline", "headline": "Clock on from a phone" },
+      { "layout": "stat", "headline": "Pricing", "stat": { "value": "$4", "label": "per staff member per month" } }
+    ],
+    "cta": { "text": "Visit rosterly.example.com", "url": "rosterly.example.com" }
+  }
+}

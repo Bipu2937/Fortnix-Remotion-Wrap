@@ -5,7 +5,8 @@
 //                           [--thumb cover.jpg] [--browser PATH] [--concurrency N]
 //   node scripts/render.mjs --bundle-only
 //
-// plan.json is { "kind": "flythrough" | "reel" | "spotlight" | "release", "props": {...} }
+// plan.json is { "kind": "<kind>", "props": {...} }; kinds: flythrough reel spotlight release promo howto stats quote.
+// --scale 0.5 renders smaller; --stills DIR writes six JPEG frames instead of a video.
 // (see docs/plan-schema.md). Files named "asset:NAME" in the props are served
 // from --assets. Progress is printed as JSON lines on stdout so the Go server
 // and the Rust CLI can follow it:
@@ -21,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
-const KINDS = new Set(["flythrough", "reel", "spotlight", "release"]);
+const KINDS = new Set(["flythrough", "reel", "spotlight", "release", "promo", "howto", "stats", "quote"]);
 
 const emit = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 const fail = (message) => {
@@ -81,6 +82,7 @@ const ensureBundle = async () => {
 // ---------------------------------------------------------------------------
 
 const MIME = {
+  ".json": "application/json",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -122,7 +124,7 @@ const main = async () => {
     emit({ event: "bundled", dir: serveUrl });
     return;
   }
-  if (!args.plan || !args.out) fail("usage: render.mjs --plan plan.json --out out.mp4 [--assets DIR]");
+  if (!args.plan || (!args.out && !args.stills)) fail("usage: render.mjs --plan plan.json --out out.mp4 [--assets DIR]");
 
   let plan;
   try {
@@ -132,7 +134,8 @@ const main = async () => {
   }
   const kind = String(args.kind ?? plan.kind ?? "");
   if (!KINDS.has(kind)) fail(`unknown kind "${kind}", expected one of ${[...KINDS].join(", ")}`);
-  const inputProps = { ...(plan.props ?? {}) };
+  const inputProps = { ...(plan.props ?? {}), kind };
+  if (args.format) inputProps.format = String(args.format);
 
   let server;
   if (args.assets) {
@@ -159,15 +162,29 @@ const main = async () => {
   };
   try {
     const composition = await selectComposition({ ...common, id: kind });
-    const out = resolve(String(args.out));
-    mkdirSync(dirname(out), { recursive: true });
+    const out = resolve(String(args.out ?? "out.mp4"));
+    if (!args.stills) mkdirSync(dirname(out), { recursive: true });
     if (args.thumb) {
       // Frame 0 is the finished cover.
       await renderStill({ ...common, composition, output: resolve(String(args.thumb)), frame: 0, imageFormat: "jpeg", jpegQuality: 85 });
       emit({ event: "thumb", out: resolve(String(args.thumb)) });
     }
+    const scale = args.scale ? Number(args.scale) : 1;
+    if (args.stills) {
+      mkdirSync(resolve(String(args.stills)), { recursive: true });
+      const n = composition.durationInFrames;
+      for (let i = 0; i < 6; i++) {
+        const frame = Math.min(n - 1, Math.round(((i + 0.5) / 6) * n));
+        const output = resolve(String(args.stills), `${kind}-${String(i).padStart(2, "0")}.jpg`);
+        await renderStill({ ...common, composition, output, frame, imageFormat: "jpeg", jpegQuality: 80, scale });
+        emit({ event: "still", out: output, frame });
+      }
+      emit({ event: "done", out: resolve(String(args.stills)), frames: n, seconds: n / composition.fps });
+      return;
+    }
     let last = -1;
     await renderMedia({
+      scale,
       ...common,
       composition,
       codec: "h264",

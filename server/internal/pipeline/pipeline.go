@@ -24,7 +24,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/hooks"
 	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/planner"
+	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/publish"
 	"github.com/Bipu2937/fortnix-remotion-wrap/server/internal/store"
 )
 
@@ -37,6 +39,7 @@ type Config struct {
 	EnvAPIKey  string
 	EnvBackend string
 	EnvModel   string
+	EnvPublic  string
 }
 
 type Runner struct {
@@ -44,10 +47,50 @@ type Runner struct {
 	st     *store.Store
 	render chan string
 	plan   chan string
+	Hooks  *hooks.Dispatcher
+	Poster *publish.Poster
 }
 
 func New(cfg Config, st *store.Store) *Runner {
-	return &Runner{cfg: cfg, st: st, render: make(chan string, 256), plan: make(chan string, 256)}
+	return &Runner{cfg: cfg, st: st, render: make(chan string, 256), plan: make(chan string, 256), Hooks: hooks.New(st), Poster: publish.New(st)}
+}
+
+// Summary is the video as events and the automation API describe it.
+func (r *Runner) Summary(v *store.Video) map[string]any {
+	out := map[string]any{
+		"id": v.ID, "projectId": v.ProjectID, "kind": v.Kind, "format": v.Format, "title": v.Title, "status": v.Status,
+		"origin": v.Origin, "error": v.Error, "duration": v.Duration, "posts": v.Posts, "createdAt": v.CreatedAt,
+	}
+	if v.HasFile {
+		out["downloadPath"] = "/api/videos/" + v.ID + "/file?download=1"
+		if u := r.PublicVideoURL(v.ID); u != "" {
+			out["publicUrl"] = u
+		}
+	}
+	return out
+}
+
+func (r *Runner) emit(typ, id string, extra map[string]any) {
+	v, err := r.st.Video(id)
+	if err != nil {
+		return
+	}
+	data := map[string]any{"video": r.Summary(v)}
+	for k, x := range extra {
+		data[k] = x
+	}
+	r.Hooks.Emit(typ, data, v.CallbackURL)
+}
+
+// PublicVideoURL is a signed link that works for 48 hours, or "" when the
+// server has no public address.
+func (r *Runner) PublicVideoURL(id string) string {
+	base := strings.TrimRight(r.Settings().PublicURL, "/")
+	if base == "" {
+		return ""
+	}
+	exp := time.Now().Add(48 * time.Hour).Unix()
+	return fmt.Sprintf("%s/media/%s.mp4?exp=%d&sig=%s", base, id, exp, r.st.SignURL(id, exp))
 }
 
 // Start launches the workers: two planners, one renderer (renders are heavy).
@@ -98,6 +141,9 @@ func (r *Runner) Settings() store.Settings {
 	if s.Model == "" {
 		s.Model = "claude-opus-5-5"
 	}
+	if s.PublicURL == "" {
+		s.PublicURL = strings.TrimRight(r.cfg.EnvPublic, "/")
+	}
 	return s
 }
 
@@ -145,6 +191,7 @@ func (r *Runner) request(v *store.Video) (planner.Request, error) {
 	return planner.Request{
 		Kind: v.Kind, Brief: v.Brief, ProjectName: p.Name, Brand: p.Brand,
 		Corpus: corpus, Assets: p.Assets, Disclosure: r.Settings().Disclosure,
+		Format: v.Format, Style: v.Style,
 	}, nil
 }
 
@@ -250,6 +297,9 @@ func (r *Runner) store(ctx context.Context, id string, props map[string]any, rep
 	guardRaw, _ := json.Marshal(rep)
 	title, _ := generic["title"].(string)
 	autopilot := r.Settings().Autopilot
+	if cur, err := r.st.Video(id); err == nil && cur.AutoApprove {
+		autopilot = true
+	}
 	v, err := r.st.UpdateVideo(id, func(v *store.Video) error {
 		v.Plan, v.Guard, v.AICheck = raw, guardRaw, ai
 		v.Title, v.Planner, v.CorpusHash = title, plannerName, hash(corpus)
@@ -272,8 +322,15 @@ func (r *Runner) store(ctx context.Context, id string, props map[string]any, rep
 		return
 	}
 	r.st.LogVideo(id, "plan ready: %s", v.Status)
+	switch v.Status {
+	case store.StatusBlocked:
+		r.emit("video.blocked", id, map[string]any{"guard": json.RawMessage(guardRaw), "aiCheck": ai})
+	default:
+		r.emit("video.planned", id, nil)
+	}
 	if v.Status == store.StatusApproved && autopilot && fromPlanner {
 		r.st.LogVideo(id, "autopilot is on: rendering without waiting for approval")
+		r.emit("video.approved", id, nil)
 		_ = r.EnqueueRender(id)
 	}
 }
@@ -284,6 +341,7 @@ func (r *Runner) fail(id string, err error) {
 		v.Status, v.Error = store.StatusFailed, err.Error()
 		return nil
 	})
+	r.emit("video.failed", id, nil)
 }
 
 // Approve marks a plan ready to render, only if both checks passed.
@@ -293,7 +351,7 @@ func (r *Runner) Approve(id string) (*store.Video, error) {
 		return nil, err
 	}
 	corpus, _ := r.st.Corpus(p.ProjectID)
-	return r.st.UpdateVideo(id, func(v *store.Video) error {
+	v, err := r.st.UpdateVideo(id, func(v *store.Video) error {
 		if v.Status != store.StatusPlanned {
 			return fmt.Errorf("video is %s; only a plan that passed both checks can be approved", v.Status)
 		}
@@ -304,6 +362,10 @@ func (r *Runner) Approve(id string) (*store.Video, error) {
 		v.Log = append(v.Log, time.Now().UTC().Format("15:04:05")+" approved")
 		return nil
 	})
+	if err == nil {
+		r.emit("video.approved", id, nil)
+	}
+	return v, err
 }
 
 // ---------------------------------------------------------------------------
@@ -339,12 +401,25 @@ func (g *GuardReport) Summary() string {
 // Guard runs `fnx guard` on a plan. The check lives in Rust so the server, the
 // terminal and Claude Code all use the same code.
 func (r *Runner) Guard(props map[string]any, corpus, projectID, kind string) (*GuardReport, error) {
+	return r.guard(map[string]any{"kind": kind, "props": props}, corpus, projectID)
+}
+
+// GuardCaption checks a social caption against the project's sources.
+func (r *Runner) GuardCaption(caption, projectID string) (*GuardReport, error) {
+	corpus, err := r.st.Corpus(projectID)
+	if err != nil {
+		return nil, err
+	}
+	return r.guard(map[string]any{"caption": caption}, corpus, projectID)
+}
+
+func (r *Runner) guard(doc map[string]any, corpus, projectID string) (*GuardReport, error) {
 	dir, err := os.MkdirTemp("", "fnx-guard-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	plan, _ := json.Marshal(map[string]any{"kind": kind, "props": props})
+	plan, _ := json.Marshal(doc)
 	p, err := r.st.Project(projectID)
 	if err != nil {
 		return nil, err
@@ -465,6 +540,8 @@ func (r *Runner) runRender(ctx context.Context, id string) {
 		return nil
 	})
 	r.st.LogVideo(id, "rendered %.1f s of video in %s", seconds, time.Since(started).Round(time.Second))
+	r.emit("video.rendered", id, nil)
+	r.autoPublish(id)
 }
 
 func (r *Runner) renderFail(id string, err error) {
@@ -473,4 +550,5 @@ func (r *Runner) renderFail(id string, err error) {
 		v.Status, v.Error = store.StatusRenderFailed, err.Error()
 		return nil
 	})
+	r.emit("video.render_failed", id, nil)
 }

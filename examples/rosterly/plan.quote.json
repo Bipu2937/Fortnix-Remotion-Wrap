@@ -1,0 +1,13 @@
+{
+  "kind": "quote",
+  "props": {
+    "format": "feed",
+    "style": { "preset": "minimal", "text": "highlight" },
+    "brand": { "name": "Rosterly", "primary": "#14E0C8", "accent": "#8B5CF6", "background": "#0A0F24", "text": "#F5F7FF" },
+    "title": "What cafes say",
+    "scenes": [
+      { "layout": "quote", "headline": "In their words", "quote": { "text": "We used to build the roster on a whiteboard every Sunday night. Now it takes ten minutes.", "author": "Mia, cafe owner" } }
+    ],
+    "cta": { "text": "Visit rosterly.example.com", "url": "rosterly.example.com" }
+  }
+}

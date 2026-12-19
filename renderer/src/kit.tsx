@@ -69,31 +69,6 @@ export const gradient = (b: Brand, angle = 120) =>
 // Pieces
 // ---------------------------------------------------------------------------
 
-/** Navy backdrop with two slow colour glows and a faint grid. */
-export const Backdrop: React.FC<{ brand: Brand }> = ({ brand }) => {
-  const frame = useCurrentFrame();
-  const drift = Math.sin(frame / 90) * 60;
-  return (
-    <AbsoluteFill style={{ backgroundColor: brand.background, overflow: "hidden" }}>
-      <AbsoluteFill
-        style={{
-          background: `radial-gradient(circle at ${30 + drift / 20}% 20%, ${brand.primary}33, transparent 45%),
-                       radial-gradient(circle at ${75 - drift / 20}% 85%, ${brand.accent}40, transparent 50%)`,
-        }}
-      />
-      <AbsoluteFill
-        style={{
-          backgroundImage: `linear-gradient(${brand.text}0d 1px, transparent 1px), linear-gradient(90deg, ${brand.text}0d 1px, transparent 1px)`,
-          backgroundSize: "64px 64px",
-          backgroundPosition: `${drift}px ${frame * 0.4}px`,
-          maskImage: "radial-gradient(ellipse at center, black 30%, transparent 75%)",
-          WebkitMaskImage: "radial-gradient(ellipse at center, black 30%, transparent 75%)",
-        }}
-      />
-    </AbsoluteFill>
-  );
-};
-
 /** The geometric X mark in the brand gradient, used when no logo is uploaded. */
 export const XMark: React.FC<{ brand: Brand; size: number }> = ({ brand, size }) => {
   const id = `xg-${brand.primary.replace("#", "")}-${brand.accent.replace("#", "")}`;
@@ -133,26 +108,6 @@ export const Logo: React.FC<{ brand: Brand; size: number; assetBase?: string; sh
     </div>
   );
 };
-
-export const GlassCard: React.FC<{
-  brand: Brand;
-  style?: React.CSSProperties;
-  children: React.ReactNode;
-}> = ({ brand, style, children }) => (
-  <div
-    style={{
-      background: `linear-gradient(160deg, ${brand.text}1a, ${brand.text}08)`,
-      border: `1px solid ${brand.text}26`,
-      borderRadius: 28,
-      boxShadow: `0 30px 80px ${brand.background}cc, inset 0 1px 0 ${brand.text}22`,
-      backdropFilter: "blur(18px)",
-      padding: 40,
-      ...style,
-    }}
-  >
-    {children}
-  </div>
-);
 
 export const GradientText: React.FC<{
   brand: Brand;
@@ -252,94 +207,6 @@ export const Soundtrack: React.FC<{ props: VideoProps }> = ({ props }) => {
       {music ? <Audio src={music} volume={vol} /> : null}
       {voice ? <Audio src={voice} /> : null}
     </>
-  );
-};
-
-/** End card: logo, call to action, optional disclosure line. */
-export const EndCard: React.FC<{ props: VideoProps; vertical?: boolean }> = ({ props, vertical }) => {
-  const { brand } = props;
-  const s = useSpring(0);
-  const line = useEnter(10, 20);
-  const big = vertical ? 92 : 84;
-  return (
-    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", fontFamily: brand.fontFamily }}>
-      <div style={{ transform: `scale(${0.85 + s * 0.15})`, opacity: s, display: "flex", flexDirection: "column", alignItems: "center", gap: 48 }}>
-        <Logo brand={brand} size={vertical ? 130 : 110} assetBase={props.assetBase} />
-        {props.cta?.text ? (
-          <div
-            style={{
-              fontSize: big * 0.62,
-              fontWeight: 800,
-              color: brand.background,
-              background: gradient(brand),
-              padding: "26px 56px",
-              borderRadius: 999,
-              opacity: line,
-              transform: `translateY(${(1 - line) * 30}px)`,
-              maxWidth: vertical ? 900 : 1500,
-              textAlign: "center",
-            }}
-          >
-            {props.cta.text}
-          </div>
-        ) : null}
-        {props.cta?.url ? (
-          <div style={{ color: `${brand.text}cc`, fontSize: big * 0.42, opacity: line }}>{props.cta.url}</div>
-        ) : null}
-      </div>
-      {props.disclosure ? (
-        <div style={{ position: "absolute", bottom: vertical ? 260 : 60, color: `${brand.text}88`, fontSize: 26 }}>
-          {props.disclosure}
-        </div>
-      ) : null}
-    </AbsoluteFill>
-  );
-};
-
-/**
- * Opening cover. It is fully drawn at frame 0 (social grids show the first
- * frame), then animates away at the end of its slot.
- */
-export const Cover: React.FC<{ props: VideoProps; length: number; vertical?: boolean }> = ({
-  props,
-  length,
-  vertical,
-}) => {
-  const { brand } = props;
-  const frame = useCurrentFrame();
-  const exit = useExit(length, 12);
-  const push = interpolate(frame, [0, length], [1, 1.06]);
-  return (
-    <AbsoluteFill
-      style={{
-        alignItems: "center",
-        justifyContent: "center",
-        fontFamily: brand.fontFamily,
-        opacity: exit,
-        transform: `scale(${push})`,
-        padding: vertical ? "0 90px" : "0 160px",
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: vertical ? 60 : 44, textAlign: "center" }}>
-        <Logo brand={brand} size={vertical ? 96 : 80} assetBase={props.assetBase} />
-        <div
-          style={{
-            fontSize: vertical ? 112 : 104,
-            lineHeight: 1.02,
-            fontWeight: 900,
-            letterSpacing: -2,
-            color: brand.text,
-          }}
-        >
-          <GradientText brand={brand}>{props.title}</GradientText>
-        </div>
-        {props.subtitle ? (
-          <div style={{ fontSize: vertical ? 50 : 44, color: `${brand.text}cc`, fontWeight: 500, maxWidth: 1300 }}>
-            {props.subtitle}
-          </div>
-        ) : null}
-      </div>
-    </AbsoluteFill>
   );
 };
 

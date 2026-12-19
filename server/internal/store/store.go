@@ -63,14 +63,21 @@ type Asset struct {
 }
 
 type Project struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Brand     Brand     `json:"brand"`
-	Rules     Rules     `json:"rules"`
-	Sources   []Source  `json:"sources"`
-	Assets    []Asset   `json:"assets"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Brand   Brand    `json:"brand"`
+	Rules   Rules    `json:"rules"`
+	Sources []Source `json:"sources"`
+	Assets  []Asset  `json:"assets"`
+	// Defaults for new videos: output size and style (see renderer/src/types.ts).
+	Defaults  VideoDefaults `json:"defaults"`
+	CreatedAt time.Time     `json:"createdAt"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+type VideoDefaults struct {
+	Format string         `json:"format,omitempty"`
+	Style  map[string]any `json:"style,omitempty"`
 }
 
 type AICheck struct {
@@ -114,6 +121,58 @@ type Video struct {
 	CreatedAt  time.Time       `json:"createdAt"`
 	UpdatedAt  time.Time       `json:"updatedAt"`
 	RenderedAt *time.Time      `json:"renderedAt,omitempty"`
+
+	// Chosen by the owner (or the API caller), never by the planner.
+	Format string         `json:"format,omitempty"`
+	Style  map[string]any `json:"style,omitempty"`
+	// web, api or github
+	Origin string `json:"origin,omitempty"`
+	// Automation: approve and render as soon as both checks pass.
+	AutoApprove bool `json:"autoApprove,omitempty"`
+	// Automation: publish to these accounts once rendered.
+	AutoPublish []PublishRequest `json:"autoPublish,omitempty"`
+	CallbackURL string           `json:"callbackUrl,omitempty"`
+	Posts       []Post           `json:"posts"`
+}
+
+// NewVideo is what a caller asks for when making a video.
+type NewVideo struct {
+	Kind        string
+	Brief       string
+	Format      string
+	Style       map[string]any
+	Origin      string
+	AutoApprove bool
+	AutoPublish []PublishRequest
+	CallbackURL string
+}
+
+type PublishRequest struct {
+	AccountID string `json:"accountId"`
+	Caption   string `json:"caption,omitempty"`
+}
+
+// Post statuses.
+const (
+	PostPending = "pending"
+	PostPosting = "posting"
+	PostPosted  = "posted"
+	PostFailed  = "failed"
+)
+
+// Post is one publication of a video to one connected account.
+type Post struct {
+	ID          string    `json:"id"`
+	AccountID   string    `json:"accountId"`
+	Platform    string    `json:"platform"`
+	AccountName string    `json:"accountName"`
+	Caption     string    `json:"caption"`
+	Status      string    `json:"status"`
+	ExternalID  string    `json:"externalId,omitempty"`
+	URL         string    `json:"url,omitempty"`
+	Error       string    `json:"error,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 type Settings struct {
@@ -123,6 +182,9 @@ type Settings struct {
 	ClaudePath      string `json:"claudePath"`
 	Autopilot       bool   `json:"autopilot"`
 	Disclosure      string `json:"disclosure"`
+	// PublicURL is how the internet reaches this server, e.g. https://videos.example.com.
+	// Needed for Instagram, TikTok and OAuth sign-ins.
+	PublicURL string `json:"publicUrl,omitempty"`
 }
 
 type Store struct {
@@ -131,6 +193,7 @@ type Store struct {
 	projects map[string]*Project
 	videos   map[string]*Video
 	settings Settings
+	integ    *integrationsStore
 }
 
 func NewID(prefix string) string {
@@ -167,8 +230,19 @@ func Open(dir string) (*Store, error) {
 			case StatusQueued, StatusRendering:
 				v.Status, v.Error, v.Progress = StatusApproved, "server restarted while rendering; render again", 0
 			}
+			if v.Posts == nil {
+				v.Posts = []Post{}
+			}
+			for i := range v.Posts {
+				if v.Posts[i].Status == PostPosting || v.Posts[i].Status == PostPending {
+					v.Posts[i].Status, v.Posts[i].Error = PostFailed, "server restarted while publishing; check the platform, then publish again"
+				}
+			}
 			s.videos[v.ID] = &v
 		}
+	}
+	if err := s.openIntegrations(); err != nil {
+		return nil, fmt.Errorf("integrations: %w", err)
 	}
 	return s, nil
 }
@@ -386,6 +460,10 @@ func SafeName(name string) (string, error) {
 }
 
 func AssetKind(name string) string {
+	l := strings.ToLower(name)
+	if strings.HasSuffix(l, ".lottie.json") {
+		return "lottie"
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg":
 		return "image"
@@ -450,13 +528,30 @@ func (s *Store) saveVideo(v *Video) error {
 	return writeJSON(filepath.Join(s.VideoDir(v.ID), "video.json"), v, 0o644)
 }
 
-func (s *Store) CreateVideo(projectID, kind, brief string) (*Video, error) {
+func (s *Store) CreateVideo(projectID string, in NewVideo) (*Video, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.projects[projectID]; !ok {
+	p, ok := s.projects[projectID]
+	if !ok {
 		return nil, ErrNotFound
 	}
-	v := &Video{ID: NewID("vid"), ProjectID: projectID, Kind: kind, Brief: brief, Status: StatusPlanning, Log: []string{}, CreatedAt: time.Now().UTC()}
+	format, style := in.Format, in.Style
+	if format == "" {
+		format = p.Defaults.Format
+	}
+	if len(style) == 0 && len(p.Defaults.Style) > 0 {
+		style = map[string]any{}
+		for k, v := range p.Defaults.Style {
+			style[k] = v
+		}
+	}
+	origin := in.Origin
+	if origin == "" {
+		origin = "web"
+	}
+	v := &Video{ID: NewID("vid"), ProjectID: projectID, Kind: in.Kind, Brief: in.Brief, Status: StatusPlanning, Log: []string{}, Posts: []Post{},
+		Format: format, Style: style, Origin: origin, AutoApprove: in.AutoApprove, AutoPublish: in.AutoPublish, CallbackURL: in.CallbackURL,
+		CreatedAt: time.Now().UTC()}
 	if err := s.saveVideo(v); err != nil {
 		return nil, err
 	}

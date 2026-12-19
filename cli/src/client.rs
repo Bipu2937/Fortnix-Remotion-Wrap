@@ -13,12 +13,21 @@ pub struct Client {
 
 impl Client {
     pub fn new(base: &str, token: Option<String>) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(600)).build();
-        Client { base: base.trim_end_matches('/').to_string(), token, agent }
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(5))
+            .timeout_read(Duration::from_secs(600))
+            .build();
+        Client {
+            base: base.trim_end_matches('/').to_string(),
+            token,
+            agent,
+        }
     }
 
     fn req(&self, method: &str, path: &str) -> ureq::Request {
-        let r = self.agent.request(method, &format!("{}{}", self.base, path));
+        let r = self
+            .agent
+            .request(method, &format!("{}{}", self.base, path));
         match &self.token {
             Some(t) if !t.is_empty() => r.set("Authorization", &format!("Bearer {t}")),
             _ => r,
@@ -32,7 +41,10 @@ impl Client {
                 if text.trim().is_empty() {
                     return Ok(Value::Null);
                 }
-                Ok(serde_json::from_str(&text).context("server sent something that is not JSON")?)
+                Ok(
+                    serde_json::from_str(&text)
+                        .context("server sent something that is not JSON")?,
+                )
             }
             Err(ureq::Error::Status(code, r)) => {
                 let body = r.into_string().unwrap_or_default();
@@ -42,7 +54,9 @@ impl Client {
                     .unwrap_or(body);
                 Err(anyhow!("server answered {code}: {msg}"))
             }
-            Err(e) => Err(anyhow!("could not reach the server: {e}. Is `fortnix-wrap` running?")),
+            Err(e) => Err(anyhow!(
+                "could not reach the server: {e}. Is `fortnix-wrap` running?"
+            )),
         }
     }
 
@@ -60,7 +74,11 @@ impl Client {
 
     pub fn upload(&self, path: &str, name: &str, bytes: &[u8]) -> Result<Value> {
         let p = format!("{path}?name={}", urlencode(name));
-        Self::handle(self.req("POST", &p).set("Content-Type", "application/octet-stream").send_bytes(bytes))
+        Self::handle(
+            self.req("POST", &p)
+                .set("Content-Type", "application/octet-stream")
+                .send_bytes(bytes),
+        )
     }
 
     pub fn download(&self, path: &str) -> Result<Vec<u8>> {
@@ -79,7 +97,9 @@ impl Client {
 fn urlencode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()

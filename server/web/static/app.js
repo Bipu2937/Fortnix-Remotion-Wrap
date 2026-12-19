@@ -8,7 +8,35 @@ const KINDS = {
   reel: { label: "Explainer reel", ratio: "9:16", hint: "Vertical story for Instagram, Facebook and TikTok." },
   spotlight: { label: "Feature spotlight", ratio: "16:9", hint: "Three to five features, each with a few bullets." },
   release: { label: "Release video", ratio: "16:9", hint: "What is new in your latest version, from a changelog." },
+  promo: { label: "Promo ad", ratio: "9:16", hint: "About 15 seconds: a hook, two or three punchy scenes, then your call to action." },
+  howto: { label: "How-to steps", ratio: "16:9", hint: "Your own numbered steps, animated one by one." },
+  stats: { label: "Stats highlight", ratio: "1:1", hint: "Counters and bar charts, using only numbers your sources state." },
+  quote: { label: "Customer quote", ratio: "1:1", hint: "Quotes copied word for word from your sources." },
 };
+const FORMATS = {
+  landscape: "16:9 YouTube, LinkedIn, website",
+  portrait: "9:16 Reels, TikTok, Shorts",
+  square: "1:1 feeds",
+  feed: "4:5 Instagram and Facebook feed",
+};
+const PRESETS = {
+  fortnix: "Fortnix: aurora glow, slide, words rise",
+  minimal: "Minimal: plain, fades",
+  bold: "Bold: grid, push cuts, words pop, capitals",
+  neon: "Neon: particles, iris, blur in",
+  editorial: "Editorial: serif, wipes, typewriter",
+  sunset: "Sunset: waves, clock wipe, letters cascade",
+};
+const STYLE_CHOICES = {
+  transition: ["none", "fade", "slide", "wipe", "flip", "cube", "clock", "iris", "push", "zoom"],
+  text: ["fade", "rise", "typewriter", "blur", "pop", "cascade", "highlight"],
+  background: ["aurora", "particles", "waves", "grid", "solid", "image"],
+  card: ["glass", "solid", "outline", "none"],
+  pace: ["relaxed", "normal", "snappy"],
+};
+const LAYOUTS = ["auto", "headline", "feature", "screenshot", "stat", "chart", "quote", "steps", "lottie"];
+const CAMERAS = ["", "zoom", "pan", "tilt", "orbit", "none"];
+const PLATFORM_LABEL = { facebook: "Facebook Page", instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", webhook: "Webhook" };
 const BUSY = new Set(["planning", "queued", "rendering"]);
 
 // ---------- tiny helpers ----------
@@ -100,10 +128,11 @@ function stopPolling() {
 }
 async function route() {
   stopPolling();
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean);
   try {
     if (parts[0] === "token") return viewToken();
     if (parts[0] === "settings") return await viewSettings();
+    if (parts[0] === "integrations") return await viewIntegrations();
     if (parts[0] === "p" && parts[1]) return await viewProject(parts[1]);
     if (parts[0] === "v" && parts[1]) return await viewVideo(parts[1]);
     return await viewProjects();
@@ -341,16 +370,32 @@ async function viewProject(id) {
     return el;
   });
   const brief = h("textarea", { style: "min-height:70px", placeholder: "Optional: what this video should focus on, for example the new rostering screen" });
+  const look = styleControls(p.defaults?.style || {}, p.defaults?.format || "", true);
   const newCard = h("div", { class: "card" },
     h("h2", {}, "Make a video"),
     h("div", { class: "kinds" }, kindBtns),
     h("label", {}, "Brief"), brief,
+    h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, "Size and style for this video"), look.el),
     h("div", { style: "margin-top:14px" }, h("button", { class: "primary", disabled: !p.sources.length, onclick: async () => {
       try {
-        const v = await api("POST", `/projects/${id}/videos`, { kind, brief: brief.value });
+        const v = await api("POST", `/projects/${id}/videos`, { kind, brief: brief.value, ...look.value() });
         location.hash = "#/v/" + v.id;
       } catch (e) { toast(e.message, true); }
     } }, p.sources.length ? "Plan this video" : "Add a source first")));
+
+  // Default look for every new video of this product
+  const defaults = styleControls(p.defaults?.style || {}, p.defaults?.format || "", true);
+  const lookCard = h("div", { class: "card" },
+    h("h2", {}, "Default look"),
+    h("p", { class: "muted small" }, "New videos start with this size and style. You can change it per video."),
+    defaults.el,
+    h("div", { style: "margin-top:14px" }, h("button", { onclick: async () => {
+      try {
+        const v = defaults.value();
+        await api("PATCH", "/projects/" + id, { defaults: { format: v.format || "", style: v.style || {} } });
+        toast("Default look saved");
+      } catch (e) { toast(e.message, true); }
+    } }, "Save default look")));
 
   // Videos
   const videosCard = h("div", {},
@@ -368,10 +413,54 @@ async function viewProject(id) {
         location.hash = "#/";
       } }, "Delete product")),
     h("div", { class: "cols" },
-      h("div", {}, brandCard, rulesCard),
+      h("div", {}, brandCard, lookCard, rulesCard),
       h("div", {}, newCard, sourcesCard, assetsCard, videosCard)));
 
   if (p.videos && p.videos.some((v) => BUSY.has(v.status))) pollTimer = setTimeout(reload, 3000);
+}
+
+// Size and style pickers. Empty choices mean "use the default for the kind or preset".
+function styleControls(style, format, allowDefault) {
+  const sel = (choices, value, labels) => {
+    const el = h("select", {}, allowDefault ? h("option", { value: "" }, "Default") : null,
+      choices.map((c) => h("option", { value: c }, labels ? labels[c] : c)));
+    el.value = value || "";
+    return el;
+  };
+  const f = {
+    format: sel(Object.keys(FORMATS), format, FORMATS),
+    preset: sel(Object.keys(PRESETS), style.preset, PRESETS),
+  };
+  for (const [k, list] of Object.entries(STYLE_CHOICES)) f[k] = sel(list, style[k]);
+  const bgImage = h("input", { value: style.backgroundImage || "", placeholder: "asset:background.jpg" });
+  const font = h("input", { value: style.headingFont || "", placeholder: "Georgia, serif" });
+  const checks = {};
+  for (const [k, label] of [["uppercase", "Capital headlines"], ["progressBar", "Progress bar"], ["watermark", "Logo in the corner"]]) {
+    checks[k] = h("input", { type: "checkbox", checked: !!style[k] });
+    checks[k].dataset.label = label;
+  }
+  const field = (label, el) => h("div", { style: "flex:1;min-width:140px" }, h("label", {}, label), el);
+  const el = h("div", {},
+    h("div", { class: "row" }, field("Size", f.format), field("Style preset", f.preset)),
+    h("div", { class: "row" }, field("Transition", f.transition), field("Text motion", f.text), field("Background", f.background)),
+    h("div", { class: "row" }, field("Cards", f.card), field("Pace", f.pace), field("Headline font", font)),
+    field("Background image (for background: image)", bgImage),
+    h("div", { class: "row", style: "margin-top:10px" }, Object.values(checks).map((c) =>
+      h("label", { class: "row", style: "margin:0;color:var(--text);font-size:14px;gap:6px" }, c, c.dataset.label))));
+  return {
+    el,
+    value() {
+      const st = {};
+      if (f.preset.value) st.preset = f.preset.value;
+      for (const k of Object.keys(STYLE_CHOICES)) if (f[k].value) st[k] = f[k].value;
+      if (bgImage.value.trim()) st.backgroundImage = bgImage.value.trim();
+      if (font.value.trim()) st.headingFont = font.value.trim();
+      for (const [k, c] of Object.entries(checks)) if (c.checked) st[k] = true;
+      const out = { style: st };
+      if (f.format.value) out.format = f.format.value;
+      return out;
+    },
+  };
 }
 
 function videoCard(v) {
@@ -472,8 +561,69 @@ async function viewVideo(id) {
     h("p", { class: "muted small" }, "Any edit is checked again against your sources before it can be approved."),
     editor);
 
-  mount(header, h("div", { class: "cols" }, h("div", {}, checks), h("div", {}, stage, editCard)));
-  if (BUSY.has(v.status)) pollTimer = setTimeout(reload, 2000);
+  // Size and style of this video
+  const look = styleControls(v.style || {}, v.format || "", true);
+  const lookCard = h("details", { class: "card" }, h("summary", {}, h("b", {}, "Size and style"),
+      h("span", { class: "muted small" }, `  ${v.format || "default size"} · ${(v.style && v.style.preset) || "default style"}`)),
+    look.el,
+    !BUSY.has(v.status) ? h("div", { style: "margin-top:14px" }, h("button", { onclick: async () => {
+      try {
+        const val = look.value();
+        await api("PATCH", "/videos/" + id, { format: val.format || "", style: val.style || {} });
+        toast("Saved. Approve again, then render.");
+        reload();
+      } catch (e) { toast(e.message, true); }
+    } }, "Save size and style")) : null);
+
+  const posting = (v.posts || []).some((p) => p.status === "pending" || p.status === "posting");
+  const publishCard = v.status === "rendered" ? await publishPanel(v) : null;
+
+  mount(header, h("div", { class: "cols" }, h("div", {}, checks, lookCard), h("div", {}, stage, publishCard, editCard)));
+  if (BUSY.has(v.status) || posting) pollTimer = setTimeout(reload, 2500);
+}
+
+async function publishPanel(v) {
+  let accounts = [];
+  try {
+    accounts = (await api("GET", "/integrations")).accounts;
+  } catch { /* shown below */ }
+  const posts = (v.posts || []).slice().reverse();
+  const list = posts.length
+    ? h("ul", { class: "list" }, posts.map((p) => h("li", {},
+        h("div", {}, h("b", {}, p.accountName), h("span", { class: "muted small" }, " " + (PLATFORM_LABEL[p.platform] || p.platform)),
+          p.error ? h("div", { class: "small", style: "color:var(--bad)" }, p.error) : null),
+        h("div", { class: "row" },
+          h("span", { class: "badge " + ({ posted: "s-rendered", failed: "s-failed" }[p.status] || "s-rendering") }, p.status),
+          p.url ? h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, "Open") : null))))
+    : null;
+  if (!accounts.length) {
+    return h("div", { class: "card" }, h("h2", {}, "Publish"),
+      h("p", { class: "muted" }, "Connect Facebook, Instagram, YouTube, TikTok or an automation webhook in ", h("a", { href: "#/integrations" }, "Integrations"), " to post this video."), list);
+  }
+  let caption = "";
+  try { caption = (await api("GET", `/videos/${v.id}/caption`)).caption; } catch { /* empty */ }
+  const text = h("textarea", { style: "min-height:110px" }, caption);
+  const boxes = accounts.map((a) => {
+    const c = h("input", { type: "checkbox", value: a.id });
+    return { c, el: h("label", { class: "row", style: "margin:4px 0;color:var(--text);font-size:14px;gap:8px" }, c, `${a.name} (${PLATFORM_LABEL[a.platform] || a.platform})`) };
+  });
+  return h("div", { class: "card" },
+    h("h2", {}, "Publish"),
+    h("p", { class: "muted small" }, "The caption is checked against your sources before anything is posted."),
+    boxes.map((b) => b.el),
+    h("label", {}, "Caption"), text,
+    h("div", { style: "margin-top:12px" }, h("button", { class: "primary", onclick: async (e) => {
+      const ids = boxes.filter((b) => b.c.checked).map((b) => b.c.value);
+      if (!ids.length) return toast("Choose where to post", true);
+      if (!confirm(`Post this video to ${ids.length} account${ids.length === 1 ? "" : "s"}? This is public on those accounts.`)) return;
+      e.target.disabled = true;
+      try {
+        await api("POST", `/videos/${v.id}/publish`, { accountIds: ids, caption: text.value });
+        toast("Publishing started");
+        viewVideo(v.id);
+      } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    } }, "Publish")),
+    list);
 }
 
 function guardView(g) {
@@ -503,7 +653,10 @@ function aiView(a) {
 function field(label, obj, key, opts = {}) {
   const el = opts.area
     ? h("textarea", { style: "min-height:60px", oninput: (e) => (obj[key] = e.target.value || undefined) }, obj[key] || "")
-    : h("input", { value: obj[key] || "", placeholder: opts.placeholder || "", oninput: (e) => (obj[key] = e.target.value || undefined) });
+    : h("input", { value: obj[key] ?? "", placeholder: opts.placeholder || "", oninput: (e) => {
+        const v = e.target.value;
+        obj[key] = v === "" ? undefined : key === "seconds" ? Number(v) || undefined : v;
+      } });
   return h("div", {}, h("label", {}, label), el);
 }
 
@@ -527,21 +680,48 @@ function planEditor(plan, v) {
       });
     }
     (plan.scenes || []).forEach((s, i) => {
-      const bullets = h("textarea", { style: "min-height:56px", placeholder: "One bullet per line",
+      const bullets = h("textarea", { style: "min-height:56px", placeholder: "One per line",
         oninput: (e) => { const b = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean); s.bullets = b.length ? b : undefined; } },
         (s.bullets || []).join("\n"));
+      const layout = h("select", { onchange: (e) => { s.layout = e.target.value === "auto" ? undefined : e.target.value; draw(); } },
+        LAYOUTS.map((l) => h("option", { value: l }, l)), s.layout === "changes" ? h("option", { value: "changes" }, "changes") : null);
+      layout.value = s.layout || "auto";
+      const camera = h("select", { onchange: (e) => (s.camera = e.target.value || undefined) }, CAMERAS.map((c) => h("option", { value: c }, c || "default")));
+      camera.value = s.camera || "";
+      const lay = s.layout || "auto";
+      const extra = [];
+      if (lay === "stat") {
+        s.stat = s.stat || { value: "" };
+        extra.push(h("div", { class: "row" }, h("div", { style: "flex:1" }, field("Number (exactly as in your sources)", s.stat, "value")), h("div", { style: "flex:2" }, field("What it counts", s.stat, "label"))));
+      }
+      if (lay === "quote") {
+        s.quote = s.quote || { text: "" };
+        extra.push(field("Quote (word for word from your sources)", s.quote, "text", { area: true }), field("Who said it", s.quote, "author"));
+      }
+      if (lay === "chart") {
+        s.chart = s.chart || { items: [] };
+        const rows = h("textarea", { style: "min-height:70px", placeholder: "Label | value, one bar per line, e.g. Approved same day | 98%",
+          oninput: (e) => { s.chart.items = e.target.value.split("\n").map((l) => l.split("|")).filter((x) => x.length === 2 && x[0].trim() && x[1].trim()).map(([l, v]) => ({ label: l.trim(), value: v.trim() })); } },
+          (s.chart.items || []).map((it) => `${it.label} | ${it.value}`).join("\n"));
+        extra.push(h("div", {}, h("label", {}, "Bars"), rows));
+      }
+      if (lay === "lottie") extra.push(field("Lottie file", s, "lottie", { placeholder: "asset:animation.lottie.json" }));
       parts.push(h("div", { class: "scene" },
         h("div", { class: "spread" }, h("b", {}, `Scene ${i + 1}`),
           h("div", { class: "row" },
             i > 0 ? h("button", { class: "link", onclick: () => { plan.scenes.splice(i - 1, 0, plan.scenes.splice(i, 1)[0]); draw(); } }, "Up") : null,
             plan.scenes.length > 1 ? h("button", { class: "link", onclick: () => { plan.scenes.splice(i, 1); draw(); } }, "Remove") : null)),
+        h("div", { class: "row" }, h("div", { style: "flex:1" }, h("label", {}, "Layout"), layout), h("div", { style: "flex:1" }, h("label", {}, "Camera"), camera),
+          h("div", { style: "flex:1" }, field("Seconds", s, "seconds", { placeholder: "auto" }))),
         field("Headline", s, "headline"),
-        field("Body", s, "body", { area: true }),
-        h("div", {}, h("label", {}, "Bullets"), bullets),
-        h("div", { class: "row" },
+        lay === "quote" || lay === "stat" || lay === "chart" ? null : field("Body", s, "body", { area: true }),
+        ...extra,
+        lay === "feature" || lay === "steps" || lay === "auto" ? h("div", {}, h("label", {}, lay === "steps" ? "Steps, in order" : "Bullets"), bullets) : null,
+        lay === "screenshot" || lay === "auto" || lay === "feature" ? h("div", { class: "row" },
           h("div", { style: "flex:1" }, field("Image", s, "image", { placeholder: "asset:screenshot.png" })),
-          h("div", { style: "flex:1" }, field("Caption", s, "caption")))));
+          h("div", { style: "flex:1" }, field("Caption", s, "caption"))) : null));
     });
+    parts.push(h("button", { class: "link", style: "color:var(--teal)", onclick: () => { plan.scenes = plan.scenes || []; plan.scenes.push({ headline: "" }); draw(); } }, "Add a scene"));
     if (plan.cta) parts.push(h("div", { class: "row" },
       h("div", { style: "flex:1" }, field("Call to action", plan.cta, "text")),
       h("div", { style: "flex:1" }, field("Link shown", plan.cta, "url"))));
@@ -570,6 +750,7 @@ async function viewSettings() {
   const claudePath = h("input", { value: s.claudePath || "", placeholder: "claude (found on PATH)" });
   const autopilot = h("input", { type: "checkbox", checked: s.autopilot });
   const disclosure = h("input", { value: s.disclosure || "", placeholder: "For example: Made with AI from our product docs" });
+  const publicUrl = h("input", { value: s.publicUrl || "", placeholder: "https://videos.yourdomain.com" });
 
   const choices = [
     ["anthropic", "Claude with an Anthropic API key", "Best quality. Uses a key from the Claude Console (it starts with sk-ant-api). Billed per use on that account."],
@@ -589,7 +770,7 @@ async function viewSettings() {
   });
 
   const save = async () => {
-    const body = { backend, model: model.value, claudePath: claudePath.value, autopilot: autopilot.checked, disclosure: disclosure.value };
+    const body = { backend, model: model.value, claudePath: claudePath.value, autopilot: autopilot.checked, disclosure: disclosure.value, publicUrl: publicUrl.value };
     if (key.value.trim()) body.apiKey = key.value.trim();
     try {
       await api("PUT", "/settings", body);
@@ -617,7 +798,192 @@ async function viewSettings() {
       h("div", { class: "card" },
         h("h2", {}, "Publishing"),
         h("label", { class: "row", style: "color:var(--text);font-size:15px" }, autopilot, "Autopilot: approve and render plans that pass both checks"),
-        h("p", { class: "muted small" }, "Off by default. With it off, nothing renders until you press Approve."),
+        h("p", { class: "muted small" }, "Off by default. With it off, nothing renders until you press Approve. With it on, accounts marked Auto-publish also get each new video."),
         h("label", {}, "Disclosure line on every video"), disclosure,
+        h("label", {}, "Public address"), publicUrl,
+        h("p", { class: "muted small" }, s.adminTokenSet
+          ? "The HTTPS address the internet reaches this server at. Instagram and TikTok download videos from it, and platform sign-ins return to it."
+          : "Set FNX_ADMIN_TOKEN and restart before adding a public address, so strangers cannot use this server."),
         h("div", { style: "margin-top:20px" }, h("button", { class: "primary", onclick: save }, "Save settings")))));
+}
+
+// ---------- integrations ----------
+
+function copyable(text) {
+  return h("div", { class: "row", style: "flex-wrap:nowrap" },
+    h("code", { style: "flex:1;overflow:auto;white-space:nowrap;background:var(--bg);padding:8px 10px;border-radius:8px;border:1px solid var(--line)" }, text),
+    h("button", { onclick: () => navigator.clipboard?.writeText(text).then(() => toast("Copied")) }, "Copy"));
+}
+
+function showSecret(title, secret, note) {
+  const dlg = h("dialog", { style: "max-width:640px;width:90vw;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px" },
+    h("h2", {}, title), h("p", { class: "muted small" }, note), copyable(secret),
+    h("div", { style: "margin-top:14px" }, h("button", { class: "primary", onclick: () => dlg.close() }, "I saved it")));
+  document.body.append(dlg);
+  dlg.addEventListener("close", () => { dlg.remove(); viewIntegrations(); });
+  dlg.showModal();
+}
+
+async function viewIntegrations() {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  if (q.get("connected")) toast(`Connected ${q.get("connected")} account${q.get("connected") === "1" ? "" : "s"}`);
+  if (q.get("error")) toast(q.get("error"), true);
+  const ig = await api("GET", "/integrations");
+  const projects = await api("GET", "/projects").catch(() => []);
+  const base = ig.publicUrl || location.origin;
+  const reload = () => viewIntegrations();
+
+  // Accounts
+  const connect = (provider, label) => h("button", { onclick: async () => {
+    try {
+      const r = await api("GET", `/oauth/${provider}/start?json=1`);
+      location.href = r.url;
+    } catch (e) { toast(e.message, true); }
+  } }, label);
+  const accountRows = ig.accounts.map((a) => {
+    const auto = h("input", { type: "checkbox", checked: a.autoPublish, onchange: async (e) => {
+      await api("PATCH", "/accounts/" + a.id, { autoPublish: e.target.checked }).catch((er) => toast(er.message, true));
+    } });
+    let privacy = null;
+    if (a.platform === "youtube" || a.platform === "tiktok") {
+      const opts = a.platform === "youtube" ? ["public", "unlisted", "private"] : ["SELF_ONLY", "PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR"];
+      privacy = h("select", { style: "width:auto", onchange: async (e) => {
+        await api("PATCH", "/accounts/" + a.id, { options: { privacy: e.target.value } }).catch((er) => toast(er.message, true));
+        toast("Saved");
+      } }, opts.map((o) => h("option", { value: o }, o)));
+      privacy.value = (a.options && a.options.privacy) || opts[a.platform === "youtube" ? 0 : 0];
+    }
+    return h("li", {},
+      h("div", {}, h("b", {}, a.name), h("span", { class: "muted small" }, " " + (PLATFORM_LABEL[a.platform] || a.platform)),
+        a.platform === "webhook" ? h("div", { class: "muted small" }, a.options?.url || "") : null,
+        a.expiresAt && !a.refreshable && new Date(a.expiresAt) < new Date() ? h("div", { class: "small", style: "color:var(--warn)" }, "Sign-in expired; connect again") : null),
+      h("div", { class: "row" }, privacy,
+        h("label", { class: "row", style: "margin:0;gap:6px;color:var(--text);font-size:13px" }, auto, "Auto-publish"),
+        h("button", { class: "link", onclick: async () => {
+          if (!confirm(`Disconnect ${a.name}?`)) return;
+          await api("DELETE", "/accounts/" + a.id).catch((e) => toast(e.message, true));
+          reload();
+        } }, "Remove")));
+  });
+
+  const mPlat = h("select", {}, ["webhook", "facebook", "instagram", "youtube", "tiktok"].map((p) => h("option", { value: p }, PLATFORM_LABEL[p])));
+  const mName = h("input", { placeholder: "Name, for example Zapier to LinkedIn" });
+  const mUrl = h("input", { placeholder: "https://hooks.zapier.com/... (webhook only)" });
+  const mId = h("input", { placeholder: "Page id or Instagram user id (Facebook and Instagram)" });
+  const mToken = h("input", { type: "password", autocomplete: "off", placeholder: "Access token (not for webhooks)" });
+  const addManual = async () => {
+    const body = { platform: mPlat.value, name: mName.value, externalId: mId.value, token: mToken.value, options: {} };
+    if (mPlat.value === "webhook") body.options = { url: mUrl.value };
+    try {
+      const r = await api("POST", "/accounts", body);
+      if (r.secret) showSecret("Webhook secret", r.secret, r.note);
+      else reload();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const accountsCard = h("div", { class: "card" },
+    h("h2", {}, "Where videos are posted"),
+    h("p", { class: "muted small" }, "Each account uses your own app and sign-in. Nothing is posted until you press Publish on a video, unless you tick Auto-publish and turn on autopilot."),
+    h("div", { class: "row" }, connect("meta", "Connect Facebook and Instagram"), connect("google", "Connect YouTube"), connect("tiktok", "Connect TikTok")),
+    ig.accounts.length ? h("ul", { class: "list", style: "margin-top:12px" }, accountRows) : h("p", { class: "muted", style: "margin-top:12px" }, "No accounts yet."),
+    h("details", { style: "margin-top:12px" }, h("summary", { class: "muted small" }, "Add one by hand (a webhook to Zapier, Make, n8n or Buffer, or a token you already have)"),
+      h("label", {}, "Platform"), mPlat, h("label", {}, "Name"), mName, h("label", {}, "Webhook address"), mUrl,
+      h("label", {}, "Account id"), mId, h("label", {}, "Access token"), mToken,
+      h("div", { style: "margin-top:12px" }, h("button", { onclick: addManual }, "Add account"))));
+
+  // Apps
+  const ap = ig.apps;
+  const inp = (v, ph, secret) => h("input", { value: secret ? "" : v || "", type: secret ? "password" : "text", autocomplete: "off", placeholder: ph });
+  const a = {
+    metaAppId: inp(ap.metaAppId, "Meta app id"), metaAppSecret: inp("", ap.metaAppSecretSet ? "Saved; type to replace" : "Meta app secret", true),
+    googleClientId: inp(ap.googleClientId, "Google OAuth client id"), googleClientSecret: inp("", ap.googleClientSecretSet ? "Saved; type to replace" : "Google client secret", true),
+    tiktokClientKey: inp(ap.tiktokClientKey, "TikTok client key"), tiktokClientSecret: inp("", ap.tiktokClientSecretSet ? "Saved; type to replace" : "TikTok client secret", true),
+  };
+  const redirects = Object.entries(ig.redirectUrls || {});
+  const appsCard = h("div", { class: "card" },
+    h("h2", {}, "Your platform apps"),
+    h("p", { class: "muted small" }, "Register an app with each platform you post to and paste its id and secret here. Secrets are stored encrypted."),
+    ig.publicUrl ? h("div", {}, h("label", {}, "Redirect addresses to add to each app"), redirects.map(([p, u]) => h("div", { style: "margin-bottom:6px" }, h("span", { class: "muted small" }, p), copyable(u))))
+      : h("p", { class: "note" }, "Set the public address in Settings first. Sign-in with Meta, Google and TikTok, and posting to Instagram and TikTok, need an HTTPS address the internet can reach."),
+    h("h3", { style: "margin-top:14px" }, "Meta (Facebook and Instagram)"), a.metaAppId, h("div", { style: "height:8px" }), a.metaAppSecret,
+    h("h3", { style: "margin-top:14px" }, "Google (YouTube)"), a.googleClientId, h("div", { style: "height:8px" }), a.googleClientSecret,
+    h("h3", { style: "margin-top:14px" }, "TikTok"), a.tiktokClientKey, h("div", { style: "height:8px" }), a.tiktokClientSecret,
+    h("div", { style: "margin-top:14px" }, h("button", { onclick: async () => {
+      const body = {};
+      for (const [k, el] of Object.entries(a)) body[k] = el.value.trim();
+      try { await api("PUT", "/integrations/apps", body); toast("Apps saved"); reload(); } catch (e) { toast(e.message, true); }
+    } }, "Save apps")));
+
+  // API keys
+  const keyName = h("input", { placeholder: "Name, for example n8n" });
+  const keysCard = h("div", { class: "card" },
+    h("h2", {}, "API keys"),
+    h("p", { class: "muted small" }, "For n8n, Zapier, Make or your own scripts. Send it as Authorization: Bearer <key>."),
+    ig.apiKeys.length ? h("ul", { class: "list" }, ig.apiKeys.map((k) => h("li", {},
+      h("div", {}, h("b", {}, k.name), h("div", { class: "muted small" }, `${k.prefix}... · last used ${k.lastUsed ? fmtTime(k.lastUsed) : "never"}`)),
+      h("button", { class: "link", onclick: async () => {
+        if (!confirm(`Delete the key ${k.name}? Anything using it stops working.`)) return;
+        await api("DELETE", "/keys/" + k.id).catch((e) => toast(e.message, true));
+        reload();
+      } }, "Delete")))) : null,
+    h("div", { class: "row", style: "margin-top:10px" }, h("div", { style: "flex:1" }, keyName),
+      h("button", { onclick: async () => {
+        try { const r = await api("POST", "/keys", { name: keyName.value }); showSecret("New API key", r.key, r.note); } catch (e) { toast(e.message, true); }
+      } }, "Create key")));
+
+  // Webhooks
+  const events = ig.events || [];
+  const whUrl = h("input", { placeholder: "https://your-automation.example.com/hook" });
+  const evBoxes = events.map((e) => ({ e, c: h("input", { type: "checkbox", checked: true }) }));
+  const hooksCard = h("div", { class: "card" },
+    h("h2", {}, "Webhooks"),
+    h("p", { class: "muted small" }, "We POST JSON here when a video changes state. Check the X-Fnx-Signature header with the secret you get when you add one."),
+    ig.webhooks.length ? h("ul", { class: "list" }, ig.webhooks.map((w) => h("li", {},
+      h("div", { style: "min-width:0" }, h("div", { style: "overflow:hidden;text-overflow:ellipsis" }, w.url),
+        h("div", { class: "muted small" }, `${w.events && w.events.length ? w.events.join(", ") : "all events"} · ${w.active ? "on" : "off"}${w.lastStatus ? " · last: " + w.lastStatus : ""}`)),
+      h("div", { class: "row" },
+        h("button", { class: "link", onclick: async () => {
+          const r = await api("POST", `/webhooks/${w.id}/test`).catch((e) => ({ status: e.message, ok: false }));
+          toast(r.ok ? "Test delivered" : "Test failed: " + r.status, !r.ok);
+          reload();
+        } }, "Test"),
+        h("button", { class: "link", onclick: async () => { await api("PATCH", "/webhooks/" + w.id, { active: !w.active }).catch((e) => toast(e.message, true)); reload(); } }, w.active ? "Pause" : "Resume"),
+        h("button", { class: "link", onclick: async () => {
+          if (!confirm("Delete this webhook?")) return;
+          await api("DELETE", "/webhooks/" + w.id).catch((e) => toast(e.message, true));
+          reload();
+        } }, "Delete"))))) : null,
+    h("label", {}, "Address"), whUrl,
+    h("div", { class: "row", style: "margin-top:8px" }, evBoxes.map(({ e, c }) => h("label", { class: "row", style: "margin:0;gap:4px;color:var(--text);font-size:13px" }, c, e))),
+    h("div", { style: "margin-top:12px" }, h("button", { onclick: async () => {
+      const chosen = evBoxes.filter((x) => x.c.checked).map((x) => x.e);
+      try {
+        const r = await api("POST", "/webhooks", { url: whUrl.value.trim(), events: chosen.length === events.length ? [] : chosen });
+        showSecret("Webhook secret", r.secret, r.note);
+      } catch (e) { toast(e.message, true); }
+    } }, "Add webhook")));
+
+  // Automation recipes
+  const example = `curl -X POST ${base}/api/v1/videos \\
+  -H "Authorization: Bearer fnx_..." -H "Content-Type: application/json" \\
+  -d '{"projectName":"My product","kind":"reel","format":"portrait",
+       "style":{"preset":"neon"},
+       "sources":[{"url":"https://example.com"}],
+       "autoApprove":true,
+       "publish":[{"accountId":"acc_..."}],
+       "callbackUrl":"https://your-automation.example.com/done"}'`;
+  const autoCard = h("div", { class: "card" },
+    h("h2", {}, "Automations"),
+    h("p", { class: "muted small" }, "One call makes a video from your material, checks it, renders it and posts it. Without autoApprove it waits for you to approve. Full reference: ",
+      h("a", { href: "/openapi.yaml", target: "_blank" }, "openapi.yaml"), "."),
+    h("pre", { style: "white-space:pre-wrap" }, example),
+    h("h3", { style: "margin-top:14px" }, "GitHub releases"),
+    h("p", { class: "muted small" }, "In your repository, add a webhook with this address, content type application/json, the secret below, and only Releases events. Each published release becomes a release video waiting for your approval."),
+    projects.length ? projects.map((p) => h("div", { style: "margin-bottom:6px" }, h("span", { class: "muted small" }, p.name), copyable(`${base}/api/v1/hooks/github/${p.id}`)))
+      : h("p", { class: "muted small" }, "Create a product first."),
+    h("label", {}, "GitHub secret"), copyable(ig.githubSecret),
+    h("label", {}, "Callback signing secret (for callbackUrl)"), copyable(ig.callbackSecret));
+
+  mount(h("h1", {}, "Integrations"),
+    h("div", { class: "cols" }, h("div", {}, keysCard, hooksCard, appsCard), h("div", {}, accountsCard, autoCard)));
 }

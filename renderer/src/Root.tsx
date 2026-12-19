@@ -1,27 +1,39 @@
 import React from "react";
 import { Composition, type CalculateMetadataFunction } from "remotion";
-import { Flythrough } from "./compositions/Flythrough";
-import { Reel } from "./compositions/Reel";
-import { Release } from "./compositions/Release";
-import { Spotlight } from "./compositions/Spotlight";
+import { Story } from "./engine";
 import { sampleProps, withDefaults } from "./theme";
-import { flythroughTimeline, reelTimeline, releaseTimeline, spotlightTimeline, type Timeline } from "./timeline";
-import { FPS, type VideoProps } from "./types";
+import { buildTimeline } from "./timeline";
+import { FORMATS, KIND_DEFAULTS, resolveFormat } from "./styles";
+import { FPS, KINDS, type Kind, type VideoProps } from "./types";
 
 const meta =
-  (tl: (p: VideoProps) => Timeline): CalculateMetadataFunction<VideoProps> =>
+  (kind: Kind): CalculateMetadataFunction<VideoProps> =>
   ({ props }) => {
-    const p = withDefaults(props);
-    return { durationInFrames: tl(p).total, props: p };
+    const p = withDefaults({ ...props, kind });
+    const f = FORMATS[resolveFormat(p)];
+    return { durationInFrames: buildTimeline(p).total, width: f.width, height: f.height, props: p };
   };
 
-// The composition ids are the "kind" values in a plan: flythrough, reel,
-// spotlight, release.
+// The composition ids are the "kind" values in a plan. Every kind uses the same
+// engine; the kind sets the default size, pace and scene layouts, and the
+// plan's "format" and "style" override them.
 export const Root: React.FC = () => (
   <>
-    <Composition id="flythrough" component={Flythrough} width={1920} height={1080} fps={FPS} durationInFrames={300} defaultProps={sampleProps} calculateMetadata={meta(flythroughTimeline)} />
-    <Composition id="reel" component={Reel} width={1080} height={1920} fps={FPS} durationInFrames={300} defaultProps={sampleProps} calculateMetadata={meta(reelTimeline)} />
-    <Composition id="spotlight" component={Spotlight} width={1920} height={1080} fps={FPS} durationInFrames={300} defaultProps={sampleProps} calculateMetadata={meta(spotlightTimeline)} />
-    <Composition id="release" component={Release} width={1920} height={1080} fps={FPS} durationInFrames={300} defaultProps={sampleProps} calculateMetadata={meta(releaseTimeline)} />
+    {KINDS.map((kind) => {
+      const f = FORMATS[KIND_DEFAULTS[kind].format];
+      return (
+        <Composition
+          key={kind}
+          id={kind}
+          component={Story}
+          width={f.width}
+          height={f.height}
+          fps={FPS}
+          durationInFrames={300}
+          defaultProps={{ ...sampleProps, kind }}
+          calculateMetadata={meta(kind)}
+        />
+      );
+    })}
   </>
 );

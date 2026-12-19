@@ -18,6 +18,18 @@ Staff clock on and off from their own phone. Timesheets fill themselves in from 
 
 Managers approve timesheets in one place and export them to Xero.
 
+## Pay day in three steps
+
+1. Approve the week's timesheets
+2. Check the wage cost
+3. Export to Xero
+
+## What cafes say
+
+Managers using Rosterly spend 3 hours less on rosters each week.
+
+"We used to build the roster on a whiteboard every Sunday night. Now it takes ten minutes." - Mia, cafe owner
+
 ## Pricing
 
 Plans start at $4 per staff member per month. Every plan includes unlimited rosters.

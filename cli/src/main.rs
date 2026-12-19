@@ -17,10 +17,19 @@ use std::thread::sleep;
 use std::time::Duration;
 
 #[derive(Parser)]
-#[command(name = "fnx", version, about = "Fortnix Remotion Wrap: turn your product material into motion videos")]
+#[command(
+    name = "fnx",
+    version,
+    about = "Fortnix Remotion Wrap: turn your product material into motion videos"
+)]
 struct Cli {
     /// Server address.
-    #[arg(long, env = "FNX_SERVER", default_value = "http://127.0.0.1:8787", global = true)]
+    #[arg(
+        long,
+        env = "FNX_SERVER",
+        default_value = "http://127.0.0.1:8787",
+        global = true
+    )]
     server: String,
     /// Admin token, if the server was started with FNX_ADMIN_TOKEN.
     #[arg(long, env = "FNX_ADMIN_TOKEN", global = true, hide_env_values = true)]
@@ -76,7 +85,10 @@ enum Cmd {
     /// Show a project: sources, assets and videos.
     Show { project: String },
     /// Upload files. Text files (.md .txt .csv .json) become source text; images and audio become assets.
-    Add { project: String, files: Vec<PathBuf> },
+    Add {
+        project: String,
+        files: Vec<PathBuf>,
+    },
     /// Add pasted text or a web page as source material.
     Source {
         project: String,
@@ -87,7 +99,8 @@ enum Cmd {
         #[arg(long, default_value = "Notes")]
         title: String,
     },
-    /// Ask the planner for a new video. Kinds: flythrough, reel, spotlight, release.
+    /// Ask the planner for a new video.
+    /// Kinds: flythrough, reel, spotlight, release, promo, howto, stats, quote.
     Plan {
         project: String,
         #[arg(long, default_value = "reel")]
@@ -95,6 +108,21 @@ enum Cmd {
         /// What the video should be about, in a sentence.
         #[arg(long, default_value = "")]
         brief: String,
+        /// landscape, portrait, square or feed.
+        #[arg(long)]
+        format: Option<String>,
+        /// Style preset: fortnix, minimal, bold, neon, editorial, sunset.
+        #[arg(long)]
+        preset: Option<String>,
+        /// Transition: none, fade, slide, wipe, flip, cube, clock, iris, push, zoom.
+        #[arg(long)]
+        transition: Option<String>,
+        /// Text motion: fade, rise, typewriter, blur, pop, cascade, highlight.
+        #[arg(long)]
+        text: Option<String>,
+        /// Background: aurora, particles, waves, grid, solid.
+        #[arg(long)]
+        background: Option<String>,
         /// Wait for the plan and print it.
         #[arg(long)]
         wait: bool,
@@ -117,6 +145,18 @@ enum Cmd {
         #[arg(long, short)]
         out: PathBuf,
     },
+    /// List the accounts you can publish to.
+    Accounts,
+    /// Publish a rendered video to one or more accounts.
+    Publish {
+        video: String,
+        /// Account ids (see `fnx accounts`).
+        #[arg(long = "to", required = true)]
+        to: Vec<String>,
+        /// Caption; checked against your sources. Empty uses the video's own copy.
+        #[arg(long, default_value = "")]
+        caption: String,
+    },
 }
 
 fn main() {
@@ -130,7 +170,9 @@ fn main() {
 fn read_corpus(paths: &[PathBuf]) -> Result<String> {
     let mut s = String::new();
     for p in paths {
-        s.push_str(&std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?);
+        s.push_str(
+            &std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?,
+        );
         s.push('\n');
     }
     Ok(s)
@@ -138,7 +180,8 @@ fn read_corpus(paths: &[PathBuf]) -> Result<String> {
 
 fn read_rules(p: &Option<PathBuf>) -> Result<Rules> {
     match p {
-        Some(p) => Ok(serde_json::from_str(&std::fs::read_to_string(p)?).context("rules file is not valid JSON")?),
+        Some(p) => Ok(serde_json::from_str(&std::fs::read_to_string(p)?)
+            .context("rules file is not valid JSON")?),
         None => Ok(Rules::default()),
     }
 }
@@ -150,13 +193,21 @@ fn print_report(r: &Report) {
     }
     println!(
         "guardrail: {} ({} errors, {} warnings, {} strings checked)",
-        if r.ok { "passed with warnings" } else { "FAILED" },
+        if r.ok {
+            "passed with warnings"
+        } else {
+            "FAILED"
+        },
         r.errors,
         r.warnings,
         r.checked_strings
     );
     for i in &r.issues {
-        let tag = if i.severity == Severity::Error { "error" } else { "warn " };
+        let tag = if i.severity == Severity::Error {
+            "error"
+        } else {
+            "warn "
+        };
         println!("  {tag} [{}] {}: {}", i.rule, i.path, i.detail);
     }
 }
@@ -172,8 +223,13 @@ fn s(v: &Value, k: &str) -> String {
 fn run(cli: Cli) -> Result<()> {
     let c = Client::new(&cli.server, cli.token.clone());
     match cli.cmd {
-        Cmd::Guard { plan, corpus, rules } => {
-            let plan: Value = serde_json::from_str(&std::fs::read_to_string(&plan)?).context("plan is not valid JSON")?;
+        Cmd::Guard {
+            plan,
+            corpus,
+            rules,
+        } => {
+            let plan: Value = serde_json::from_str(&std::fs::read_to_string(&plan)?)
+                .context("plan is not valid JSON")?;
             let report = guard::check(&plan, &read_corpus(&corpus)?, &read_rules(&rules)?);
             if cli.json {
                 println!("{}", serde_json::to_string(&report)?);
@@ -184,8 +240,16 @@ fn run(cli: Cli) -> Result<()> {
                 std::process::exit(1);
             }
         }
-        Cmd::RenderLocal { plan, corpus, assets, out, rules, renderer } => {
-            let parsed: Value = serde_json::from_str(&std::fs::read_to_string(&plan)?).context("plan is not valid JSON")?;
+        Cmd::RenderLocal {
+            plan,
+            corpus,
+            assets,
+            out,
+            rules,
+            renderer,
+        } => {
+            let parsed: Value = serde_json::from_str(&std::fs::read_to_string(&plan)?)
+                .context("plan is not valid JSON")?;
             let report = guard::check(&parsed, &read_corpus(&corpus)?, &read_rules(&rules)?);
             print_report(&report);
             if !report.ok {
@@ -200,7 +264,12 @@ fn run(cli: Cli) -> Result<()> {
                 pretty(&v);
             } else {
                 for p in v.as_array().into_iter().flatten() {
-                    println!("{}  {}  ({} videos)", s(p, "id"), s(p, "name"), p["videoCount"].as_u64().unwrap_or(0));
+                    println!(
+                        "{}  {}  ({} videos)",
+                        s(p, "id"),
+                        s(p, "name"),
+                        p["videoCount"].as_u64().unwrap_or(0)
+                    );
                 }
             }
         }
@@ -208,7 +277,11 @@ fn run(cli: Cli) -> Result<()> {
             let v = c.send("POST", "/api/projects", &json!({ "name": name }))?;
             let id = s(&v, "id");
             if let Some(u) = url {
-                c.send("POST", &format!("/api/projects/{id}/sources"), &json!({"kind":"url","url":u}))?;
+                c.send(
+                    "POST",
+                    &format!("/api/projects/{id}/sources"),
+                    &json!({"kind":"url","url":u}),
+                )?;
             }
             println!("{id}");
         }
@@ -220,7 +293,12 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{} ({})", s(&v, "name"), s(&v, "id"));
                 println!("sources:");
                 for x in v["sources"].as_array().into_iter().flatten() {
-                    println!("  {}  {}  {} chars", s(x, "id"), s(x, "title"), x["chars"].as_u64().unwrap_or(0));
+                    println!(
+                        "  {}  {}  {} chars",
+                        s(x, "id"),
+                        s(x, "title"),
+                        x["chars"].as_u64().unwrap_or(0)
+                    );
                 }
                 println!("assets:");
                 for x in v["assets"].as_array().into_iter().flatten() {
@@ -228,29 +306,77 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 println!("videos:");
                 for x in v["videos"].as_array().into_iter().flatten() {
-                    println!("  {}  {:<10} {:<12} {}", s(x, "id"), s(x, "kind"), s(x, "status"), s(x, "title"));
+                    println!(
+                        "  {}  {:<10} {:<12} {}",
+                        s(x, "id"),
+                        s(x, "kind"),
+                        s(x, "status"),
+                        s(x, "title")
+                    );
                 }
             }
         }
         Cmd::Add { project, files } => {
             for f in files {
-                let name = f.file_name().and_then(|n| n.to_str()).context("bad file name")?.to_string();
-                let bytes = std::fs::read(&f).with_context(|| format!("reading {}", f.display()))?;
+                let name = f
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .context("bad file name")?
+                    .to_string();
+                let bytes =
+                    std::fs::read(&f).with_context(|| format!("reading {}", f.display()))?;
                 let v = c.upload(&format!("/api/projects/{project}/assets"), &name, &bytes)?;
                 println!("added {name} as {}", s(&v, "as"));
             }
         }
-        Cmd::Source { project, url, text, title } => {
+        Cmd::Source {
+            project,
+            url,
+            text,
+            title,
+        } => {
             let body = match (url, text) {
                 (Some(u), _) => json!({"kind":"url","url":u}),
                 (None, Some(t)) => json!({"kind":"text","title":title,"text":t}),
                 _ => bail!("give --url or --text"),
             };
             let v = c.send("POST", &format!("/api/projects/{project}/sources"), &body)?;
-            println!("added source {} ({} chars)", s(&v, "id"), v["chars"].as_u64().unwrap_or(0));
+            println!(
+                "added source {} ({} chars)",
+                s(&v, "id"),
+                v["chars"].as_u64().unwrap_or(0)
+            );
         }
-        Cmd::Plan { project, kind, brief, wait } => {
-            let v = c.send("POST", &format!("/api/projects/{project}/videos"), &json!({"kind":kind,"brief":brief}))?;
+        Cmd::Plan {
+            project,
+            kind,
+            brief,
+            format,
+            preset,
+            transition,
+            text,
+            background,
+            wait,
+        } => {
+            let mut style = serde_json::Map::new();
+            for (k, v) in [
+                ("preset", preset),
+                ("transition", transition),
+                ("text", text),
+                ("background", background),
+            ] {
+                if let Some(v) = v {
+                    style.insert(k.into(), Value::String(v));
+                }
+            }
+            let mut body = json!({"kind": kind, "brief": brief});
+            if let Some(f) = format {
+                body["format"] = Value::String(f);
+            }
+            if !style.is_empty() {
+                body["style"] = Value::Object(style);
+            }
+            let v = c.send("POST", &format!("/api/projects/{project}/videos"), &body)?;
             let id = s(&v, "id");
             println!("{id}");
             if wait {
@@ -258,17 +384,64 @@ fn run(cli: Cli) -> Result<()> {
                 show_video(&v, cli.json);
             }
         }
+        Cmd::Accounts => {
+            let v = c.get("/api/v1/accounts")?;
+            if cli.json {
+                pretty(&v);
+            } else {
+                for a in v.as_array().into_iter().flatten() {
+                    println!(
+                        "{}  {:<9}  {}{}",
+                        s(a, "id"),
+                        s(a, "platform"),
+                        s(a, "name"),
+                        if a["autoPublish"].as_bool().unwrap_or(false) {
+                            "  (auto-publish)"
+                        } else {
+                            ""
+                        }
+                    );
+                }
+            }
+        }
+        Cmd::Publish { video, to, caption } => {
+            let v = c.send(
+                "POST",
+                &format!("/api/v1/videos/{video}/publish"),
+                &json!({"accountIds": to, "caption": caption}),
+            )?;
+            if cli.json {
+                pretty(&v);
+            } else {
+                println!(
+                    "publishing {video} to {} account(s); `fnx video {video}` shows progress",
+                    to.len()
+                );
+            }
+        }
         Cmd::Video { video } => show_video(&c.get(&format!("/api/videos/{video}"))?, cli.json),
         Cmd::Edit { video, plan } => {
-            let p: Value = serde_json::from_str(&std::fs::read_to_string(&plan)?).context("plan is not valid JSON")?;
+            let p: Value = serde_json::from_str(&std::fs::read_to_string(&plan)?)
+                .context("plan is not valid JSON")?;
             let props = p.get("props").cloned().unwrap_or(p);
-            let v = c.send("PUT", &format!("/api/videos/{video}/plan"), &json!({ "props": props }))?;
+            let v = c.send(
+                "PUT",
+                &format!("/api/videos/{video}/plan"),
+                &json!({ "props": props }),
+            )?;
             show_video(&v, cli.json);
         }
-        Cmd::Approve { video } => show_video(&c.send("POST", &format!("/api/videos/{video}/approve"), &json!({}))?, cli.json),
+        Cmd::Approve { video } => show_video(
+            &c.send("POST", &format!("/api/videos/{video}/approve"), &json!({}))?,
+            cli.json,
+        ),
         Cmd::Render { video, wait } => {
             let v = c.send("POST", &format!("/api/videos/{video}/render"), &json!({}))?;
-            let v = if wait { wait_for(&c, &video, &["queued", "rendering"])? } else { v };
+            let v = if wait {
+                wait_for(&c, &video, &["queued", "rendering"])?
+            } else {
+                v
+            };
             show_video(&v, cli.json);
         }
         Cmd::Download { video, out } => {
@@ -327,6 +500,20 @@ fn show_video(v: &Value, raw: bool) {
             println!("  - {}", i.as_str().unwrap_or(""));
         }
     }
+    for p in v["posts"].as_array().into_iter().flatten() {
+        println!(
+            "post: {} {} {} {}{}",
+            s(p, "platform"),
+            s(p, "accountName"),
+            s(p, "status"),
+            s(p, "url"),
+            if s(p, "error").is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", s(p, "error"))
+            }
+        );
+    }
     if let Some(p) = v.get("plan").filter(|g| !g.is_null()) {
         println!("plan:");
         pretty(p);
@@ -336,23 +523,40 @@ fn show_video(v: &Value, raw: bool) {
 fn render_local(renderer: &Path, plan: &Path, assets: Option<&Path>, out: &Path) -> Result<()> {
     let script = renderer.join("scripts").join("render.mjs");
     if !script.exists() {
-        bail!("renderer not found at {} (set --renderer or FNX_RENDERER)", renderer.display());
+        bail!(
+            "renderer not found at {} (set --renderer or FNX_RENDERER)",
+            renderer.display()
+        );
     }
     let abs = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let out_abs = if out.is_absolute() { out.to_path_buf() } else { std::env::current_dir()?.join(out) };
+    let out_abs = if out.is_absolute() {
+        out.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(out)
+    };
     let mut cmd = Command::new("node");
-    cmd.arg(&script).arg("--plan").arg(abs(plan)).arg("--out").arg(&out_abs);
+    cmd.arg(&script)
+        .arg("--plan")
+        .arg(abs(plan))
+        .arg("--out")
+        .arg(&out_abs);
     if let Some(a) = assets {
         cmd.arg("--assets").arg(abs(a));
     }
-    let mut child = cmd.stdout(Stdio::piped()).spawn().context("could not start node; is Node.js 20+ installed?")?;
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("could not start node; is Node.js 20+ installed?")?;
     let stdout = child.stdout.take().context("no stdout")?;
     let mut failed = None;
     for line in BufReader::new(stdout).lines() {
         let line = line?;
         match serde_json::from_str::<Value>(&line) {
             Ok(ev) => match ev["event"].as_str() {
-                Some("progress") => eprint!("\rrendering {:>3.0}%", ev["progress"].as_f64().unwrap_or(0.0) * 100.0),
+                Some("progress") => eprint!(
+                    "\rrendering {:>3.0}%",
+                    ev["progress"].as_f64().unwrap_or(0.0) * 100.0
+                ),
                 Some("bundling") => eprintln!("bundling templates (first run only)..."),
                 Some("done") => eprintln!("\nsaved {}", s(&ev, "out")),
                 Some("error") => failed = Some(s(&ev, "message")),

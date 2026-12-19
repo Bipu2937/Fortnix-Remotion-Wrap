@@ -15,6 +15,9 @@ import (
 var (
 	reHeading  = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*#*$`)
 	reBullet   = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+(.+)$`)
+	reOrdered  = regexp.MustCompile(`^\s*\d+[.)]\s+`)
+	reFigure   = regexp.MustCompile(`(?i)(?:[$€£]\s?)?\d[\d,]*(?:\.\d+)?\s?(?:%|x\b|k\b|\+)?(?:\s?(?:hours?|minutes?|days?|weeks?|months?|years?|staff|people|customers|businesses|shifts|users|teams|sites|venues|stores))?`)
+	reQuoted   = regexp.MustCompile(`["\x{201c}]([^"\x{201d}]{12,240})["\x{201d}](?:\s*(?:[-\x{2013}\x{2014}]|,)\s*([A-Z][\w.,' -]{1,60}))?`)
 	reVersion  = regexp.MustCompile(`(?i)^#{1,4}\s*\[?v?(\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?)\]?\s*(?:[-–—:(]\s*)?(.*?)\)?\s*$`)
 	reSection  = regexp.MustCompile(`(?i)^#{2,6}\s*(added|new|features?|changed|improved|improvements?|updated|enhancements?|fixed|fixes|bug ?fixes)\b`)
 	reConvent  = regexp.MustCompile(`(?i)^(feat|feature|fix|perf|improve|refactor)(\([^)]*\))?!?:\s*(.+)$`)
@@ -28,6 +31,7 @@ type line struct {
 	text    string
 	heading string // nearest heading above
 	bullet  bool
+	ordered bool // numbered list item
 }
 
 func clean(s string) string {
@@ -72,7 +76,7 @@ func parse(corpus string) (headings []string, sentences []line, bullets []line) 
 		if m := reBullet.FindStringSubmatch(t); m != nil {
 			b := strings.TrimRight(clean(m[1]), ".;:")
 			if words(b) >= 1 && words(b) <= 12 {
-				bullets = append(bullets, line{text: b, heading: cur, bullet: true})
+				bullets = append(bullets, line{text: b, heading: cur, bullet: true, ordered: reOrdered.MatchString(t)})
 			}
 			continue
 		}
@@ -187,8 +191,28 @@ func Offline(r Request) map[string]any {
 		return Normalise(m, r)
 	}
 
+	switch r.Kind {
+	case "stats":
+		if sc := offlineStats(sentences); len(sc) > 0 {
+			m["scenes"] = sc
+			return Normalise(m, r)
+		}
+	case "quote":
+		if sc := offlineQuotes(r.Corpus); len(sc) > 0 {
+			m["scenes"] = sc
+			return Normalise(m, r)
+		}
+	case "howto":
+		if sc := offlineSteps(bullets); sc != nil {
+			m["scenes"] = []any{sc}
+			return Normalise(m, r)
+		}
+	}
+
 	want := 4
 	switch r.Kind {
+	case "promo":
+		want = 3
 	case "flythrough":
 		want = len(images)
 		if want < 3 {
@@ -254,7 +278,13 @@ func Offline(r Request) map[string]any {
 				bl = append(bl, b.text)
 			}
 		}
-		if len(bl) > 0 && r.Kind != "flythrough" {
+		if r.Kind == "promo" {
+			// Promo scenes are a few big words each.
+			sc["headline"] = h
+			delete(sc, "body")
+			delete(sc, "caption")
+		}
+		if len(bl) > 0 && r.Kind != "flythrough" && r.Kind != "promo" {
 			sc["bullets"] = bl
 		}
 		scenes = append(scenes, sc)
@@ -351,4 +381,75 @@ func parseChangelog(corpus string) (map[string]any, string) {
 		rel["date"] = strings.Trim(rest, "()[] -")
 	}
 	return rel, summary
+}
+
+// offlineStats turns sentences that state a figure into counter scenes.
+func offlineStats(sentences []line) []any {
+	var out []any
+	seen := map[string]bool{}
+	for _, s := range sentences {
+		if len(out) >= 4 {
+			break
+		}
+		fig := strings.TrimSpace(reFigure.FindString(s.text))
+		// Skip years and lone small numbers, which are rarely the point.
+		if fig == "" || seen[fig] || (len(fig) == 4 && strings.HasPrefix(fig, "20")) || (len(fig) == 1 && !strings.ContainsAny(fig, "%$")) {
+			continue
+		}
+		seen[fig] = true
+		h := s.heading
+		if h == "" || words(h) > 7 {
+			h, _ = shortHeadline(s.text)
+		}
+		out = append(out, map[string]any{"layout": "stat", "headline": h, "stat": map[string]any{"value": fig, "label": strings.TrimRight(s.text, ".")}})
+	}
+	return out
+}
+
+// offlineQuotes lifts quoted sentences, with the speaker when one follows.
+func offlineQuotes(corpus string) []any {
+	var out []any
+	for _, m := range reQuoted.FindAllStringSubmatch(corpus, -1) {
+		if len(out) >= 3 {
+			break
+		}
+		q := strings.TrimSpace(m[1])
+		if words(q) < 3 || hasEmoji(q) {
+			continue
+		}
+		quote := map[string]any{"text": q}
+		if a := strings.TrimSpace(m[2]); a != "" && words(a) <= 8 {
+			quote["author"] = strings.TrimRight(a, ".")
+		}
+		out = append(out, map[string]any{"layout": "quote", "headline": "In their words", "quote": quote})
+	}
+	return out
+}
+
+// offlineSteps uses the first numbered list as the steps of a how-to.
+func offlineSteps(bullets []line) map[string]any {
+	var steps []any
+	heading := ""
+	for _, b := range bullets {
+		if !b.ordered {
+			if len(steps) > 0 {
+				break
+			}
+			continue
+		}
+		if len(steps) > 0 && b.heading != heading {
+			break
+		}
+		heading = b.heading
+		if len(steps) < 6 {
+			steps = append(steps, b.text)
+		}
+	}
+	if len(steps) < 2 {
+		return nil
+	}
+	if heading == "" || words(heading) > 8 {
+		heading = "How it works"
+	}
+	return map[string]any{"layout": "steps", "headline": heading, "bullets": steps}
 }

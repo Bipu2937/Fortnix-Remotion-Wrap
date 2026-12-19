@@ -1,0 +1,198 @@
+openapi: 3.1.0
+info:
+  title: Fortnix Remotion Wrap API
+  version: "1"
+  description: |
+    Make motion videos about your product from your own material, check every claim against it,
+    render with Remotion, and publish to the accounts you connected.
+
+    Authenticate with an API key from Integrations (`Authorization: Bearer fnx_...` or `X-Api-Key`),
+    or with the server's FNX_ADMIN_TOKEN.
+
+    Webhooks and `callbackUrl` deliveries are JSON POSTs with these headers:
+    `X-Fnx-Event`, `X-Fnx-Delivery` and `X-Fnx-Signature: t=<unix>,v1=<hex>`, where v1 is
+    HMAC-SHA256 of `"<t>.<raw body>"` with the webhook's secret (or the callback signing secret).
+    Failed deliveries are retried after 10 s and 60 s.
+servers:
+  - url: /
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Style:
+      type: object
+      additionalProperties: false
+      properties:
+        preset: { type: string, enum: [fortnix, minimal, bold, neon, editorial, sunset] }
+        transition: { type: string, enum: [none, fade, slide, wipe, flip, cube, clock, iris, push, zoom] }
+        text: { type: string, enum: [fade, rise, typewriter, blur, pop, cascade, highlight] }
+        background: { type: string, enum: [aurora, particles, waves, grid, solid, image] }
+        backgroundImage: { type: string, description: '"asset:FILE" or an https URL' }
+        card: { type: string, enum: [glass, solid, outline, none] }
+        pace: { type: string, enum: [relaxed, normal, snappy] }
+        headingFont: { type: string }
+        uppercase: { type: boolean }
+        progressBar: { type: boolean }
+        watermark: { type: boolean }
+    Kind:
+      type: string
+      enum: [flythrough, reel, spotlight, release, promo, howto, stats, quote]
+    Format:
+      type: string
+      enum: [landscape, portrait, square, feed]
+      description: landscape 1920x1080, portrait 1080x1920, square 1080x1080, feed 1080x1350
+    PublishRequest:
+      type: object
+      required: [accountId]
+      properties:
+        accountId: { type: string }
+        caption: { type: string, description: Checked against the sources before posting. Empty uses the video's title, subtitle and call to action. }
+    Post:
+      type: object
+      properties:
+        id: { type: string }
+        accountId: { type: string }
+        platform: { type: string, enum: [facebook, instagram, youtube, tiktok, webhook] }
+        accountName: { type: string }
+        caption: { type: string }
+        status: { type: string, enum: [pending, posting, posted, failed] }
+        url: { type: string }
+        error: { type: string }
+    Video:
+      type: object
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        kind: { $ref: "#/components/schemas/Kind" }
+        format: { type: string }
+        title: { type: string }
+        status:
+          type: string
+          enum: [planning, planned, blocked, failed, approved, queued, rendering, rendered, render_failed]
+        origin: { type: string, enum: [web, api, github] }
+        error: { type: string }
+        duration: { type: number }
+        downloadPath: { type: string }
+        publicUrl: { type: string, description: Signed link valid for 48 hours, when the server has a public address. }
+        posts: { type: array, items: { $ref: "#/components/schemas/Post" } }
+    Event:
+      type: object
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum: [video.planned, video.blocked, video.failed, video.approved, video.rendered, video.render_failed, video.published, video.publish_failed, webhook.test]
+        createdAt: { type: string, format: date-time }
+        data:
+          type: object
+          properties:
+            video: { $ref: "#/components/schemas/Video" }
+paths:
+  /api/v1/videos:
+    post:
+      summary: Make a video in one call
+      description: |
+        Adds the sources to the project (creating it by name if needed), plans the video, runs the
+        guardrail and the second check, and, with autoApprove, renders it and posts it to the
+        accounts in `publish`. Without autoApprove it waits for approval in the app or at
+        /api/v1/videos/{id}/approve.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                project: { type: string, description: Project id }
+                projectName: { type: string, description: Used when project is not given; created if missing }
+                brand:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    tagline: { type: string }
+                    primary: { type: string, example: "#14E0C8" }
+                    accent: { type: string }
+                    background: { type: string }
+                    text: { type: string }
+                sources:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      title: { type: string }
+                      text: { type: string }
+                      url: { type: string }
+                kind: { $ref: "#/components/schemas/Kind" }
+                brief: { type: string }
+                format: { $ref: "#/components/schemas/Format" }
+                style: { $ref: "#/components/schemas/Style" }
+                autoApprove: { type: boolean, default: false }
+                publish: { type: array, items: { $ref: "#/components/schemas/PublishRequest" } }
+                callbackUrl: { type: string, description: Receives every event for this video, signed with the callback secret }
+      responses:
+        "202": { description: Planning started, content: { application/json: { schema: { $ref: "#/components/schemas/Video" } } } }
+        "400": { description: Bad request }
+  /api/v1/videos/{id}:
+    get:
+      summary: Video status, plan and check results
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Video" } } } }
+  /api/v1/videos/{id}/approve:
+    post:
+      summary: Approve a plan that passed both checks
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { render: { type: boolean, description: Start the render too } } }
+      responses:
+        "200": { description: Approved }
+  /api/v1/videos/{id}/publish:
+    post:
+      summary: Post a rendered video
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accounts: { type: array, items: { $ref: "#/components/schemas/PublishRequest" } }
+                accountIds: { type: array, items: { type: string } }
+                caption: { type: string }
+      responses:
+        "202": { description: Publishing started; watch posts[] or the video.published event }
+        "400": { description: Not rendered, unknown account, or a caption claim the sources do not support }
+  /api/v1/accounts:
+    get:
+      summary: Connected accounts you can publish to
+      responses:
+        "200": { description: OK }
+  /api/v1/hooks/github/{projectId}:
+    post:
+      summary: GitHub release webhook
+      description: |
+        Signed with the GitHub secret from Integrations (X-Hub-Signature-256). A published release
+        becomes a release video. Optional query: autoApprove=1, publish=acc_1,acc_2.
+      security: []
+      parameters: [{ name: projectId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202": { description: Video planned }
+        "401": { description: Signature does not match }
+  /media/{videoId}.mp4:
+    get:
+      summary: Signed public link to a rendered video
+      security: []
+      parameters:
+        - { name: videoId, in: path, required: true, schema: { type: string } }
+        - { name: exp, in: query, required: true, schema: { type: integer } }
+        - { name: sig, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The MP4 }
+        "403": { description: Expired or bad signature }
